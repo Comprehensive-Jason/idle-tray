@@ -40,7 +40,7 @@ internal sealed class WhisperModule : Module {
     volatile bool stopping, pauseAsked;
     volatile bool trimWhenPaused=Settings.Read(Settings.TrimWhenPaused,true);
 
-    public WhisperModule():base("Whisper","Whisper Idle"){key=OnKey;}
+    public WhisperModule():base("Whisper","Superwhisper"){key=OnKey;}
     public bool TrimWhenPaused {get{return trimWhenPaused;}}
     public bool SetTrimWhenPaused(bool on){trimWhenPaused=on; return Settings.Write(Settings.TrimWhenPaused,on);}
     public void PauseNow(){pauseAsked=true;}
@@ -224,7 +224,7 @@ internal sealed class WhisperModule : Module {
             nextAttempt=Now+2000;
             if(Processes.Named("Superwhisper.exe").Count==0){
                 misses=0;
-                Status=new Status(Light.Absent,"Superwhisper isn't running");
+                Status=new Status(Light.Absent,"Not running");
                 return;
             }
             try {Attach();}
@@ -236,7 +236,7 @@ internal sealed class WhisperModule : Module {
                     if(e.Message!=lastProblem)Log.Write(Name,"skipped: "+e.Message);
                     lastProblem=e.Message;
                     Status=new Status(Light.Problem,e.Message);
-                } else Status=new Status(Light.Waiting,"Waiting for Superwhisper to start");
+                } else Status=new Status(Light.Waiting,"Waiting for it to start");
                 return;
             }
         }

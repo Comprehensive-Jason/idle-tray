@@ -33,7 +33,7 @@ internal sealed class DriveModule : Module {
     Process host;
     string lastSkip;
     volatile bool stopping;
-    public DriveModule():base("Drive","Drive Idle"){callback=Shown;}
+    public DriveModule():base("Drive","Google Drive"){callback=Shown;}
 
     void Wake(string why){
         idle.Restart();
@@ -161,7 +161,7 @@ internal sealed class DriveModule : Module {
             }
         }
         Status=leases.Count>0?new Status(Light.Saving,"Paused, still syncing"):
-            Processes.Named("GoogleDriveFS.exe").Count==0?new Status(Light.Absent,"Google Drive isn't running"):
+            Processes.Named("GoogleDriveFS.exe").Count==0?new Status(Light.Absent,"Not running"):
             new Status(Light.Awake,"Awake, pauses after "+HiddenSeconds+" s hidden");
     }
     protected override void Run(){

@@ -185,10 +185,10 @@ internal class Checks {
     static void Shot(string file){
         string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var list=new List<Module>{
-            new Fake("a","Whisper Idle",Light.Saving,"Paused until the next dictation",local+@"\superwhisper\Superwhisper.exe"),
-            new Fake("b","ClickUp Idle",Light.Saving,"Off screen, 84 MB (was 541 MB)",local+@"\Programs\desktop\ClickUp.exe"),
-            new Fake("c","Todoist Idle",Light.Problem,"Can't read Todoist: Access is denied, and so on until the text runs out",local+@"\Programs\todoist\Todoist.exe"),
-            new Fake("d","Drive Idle",Light.Absent,"Google Drive isn't running",null)};
+            new Fake("a","Superwhisper",Light.Saving,"Paused until the next dictation",local+@"\superwhisper\Superwhisper.exe"),
+            new Fake("b","ClickUp",Light.Saving,"Off screen, 84 MB (was 541 MB)",local+@"\Programs\desktop\ClickUp.exe"),
+            new Fake("c","Todoist",Light.Problem,"Can't read it: Access is denied, and so on until the text runs out",local+@"\Programs\todoist\Todoist.exe"),
+            new Fake("d","Google Drive",Light.Absent,"Not running",null)};
         Settings.Key=@"HKEY_CURRENT_USER\Software\IdleTrayShot";
         using(var all=new Bitmap(1100,560))
         using(var g=Graphics.FromImage(all)){

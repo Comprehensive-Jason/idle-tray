@@ -2,12 +2,12 @@
 
 One tray icon for Windows 11 that stops four desktop apps from holding RAM (and, for two of them, using CPU) while you aren't looking at them. Each can be switched on or off by itself.
 
-| Switch | App | What it does | When |
-|---|---|---|---|
-| Whisper Idle | Superwhisper | Pauses its page and trims its RAM | 10 seconds after a push-to-talk dictation finishes |
-| ClickUp Idle | ClickUp | Trims its RAM, never pauses it | 10 seconds after it leaves the screen, then at most every 2 minutes |
-| Todoist Idle | Todoist | Trims its RAM, never pauses it | Same as ClickUp |
-| Drive Idle | Google Drive | Pauses its window and trims its RAM; syncing carries on | After 30 seconds hidden |
+| App | What it does | When |
+|---|---|---|
+| Superwhisper | Pauses its page and trims its RAM | 10 seconds after a push-to-talk dictation finishes |
+| ClickUp | Trims its RAM, never pauses it | 10 seconds after it leaves the screen, then at most every 2 minutes |
+| Todoist | Trims its RAM, never pauses it | Same as ClickUp |
+| Google Drive | Pauses its window and trims its RAM; syncing carries on | After 30 seconds hidden |
 
 > Unofficial, and not affiliated with any of these companies. The proper fixes belong in the apps themselves.
 
@@ -60,9 +60,15 @@ Pausing relies on undocumented Windows calls (`NtCreateProcessStateChange` and `
 - `Program.cs`: tray icon, menu, start and stop
 - `Panel.cs`, `Icons.cs`: the panel and the pictures
 - `Module.cs`: what every module shares (its thread, status, settings, log, process list)
-- `WhisperModule.cs`, with `Superwhisper.cs` (finding and pausing it), `Cycle.cs` (when a dictation is finished), and `Hotkeys.cs` (its shortcuts)
-- `DriveModule.cs`: Google Drive
-- `TrimModule.cs`: ClickUp and Todoist, with the trim rule and its limits at the top; `ScreenView.cs` decides what is on screen
+- `TrimModule.cs`: trimming an app that is off screen, with the rule and its limits at the top; `ScreenView.cs` decides what is on screen
+- `Apps/`: one entry per app
+  - `ClickUp.cs`, `Todoist.cs`: a few lines each, using `TrimModule`
+  - `GoogleDrive.cs`: finding, pausing, and waking its window
+  - `Superwhisper/`: `WhisperModule.cs`, with `Target.cs` (finding and pausing it), `Cycle.cs` (when a dictation is finished), and `Hotkeys.cs` (its shortcuts)
 - `Checks.cs`: tests
 
-To trim another app the same way, add one `TrimModule` line in `Program.cs`.
+## Adding an app
+
+Try trimming first: copy `Apps/Todoist.cs`, change the names and the exe, give it its own mutex name, and add it to the list in `Program.cs`. It suits apps that are slow to quit and reopen but do little while hidden.
+
+Pausing saves CPU as well, but a paused app can't notify you, answer a shortcut, or sync, and may hang when something opens its window. It needs its own module that knows exactly when to wake the app.

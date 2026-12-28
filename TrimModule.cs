@@ -96,15 +96,14 @@ internal sealed class App {
 }
 
 // Moves an app's idle memory out of RAM while none of its windows can be seen.
-internal sealed class TrimModule : Module {
+internal abstract class TrimModule : Module {
     const int TickSeconds=5;
-    readonly string appName;
     readonly App app;
     readonly Claim claim;
     readonly AutoResetEvent poke=new AutoResetEvent(false);
     volatile bool stopping;
-    public TrimModule(string id,string name,string appName,string exe,string oldMutex):base(id,name) {
-        this.appName=appName; app=new App(exe); claim=new Claim(oldMutex);
+    protected TrimModule(string id,string name,string exe,string mutex):base(id,name) {
+        app=new App(exe); claim=new Claim(mutex);
     }
     static string Mb(long bytes){return (bytes>>20)+" MB";}
     protected override void Run() {
@@ -122,7 +121,7 @@ internal sealed class TrimModule : Module {
                 poke.WaitOne();
                 continue;
             }
-            if(!claim.Take())Status=new Status(Light.Problem,"The old "+Name.Replace(" ","")+" is still running");
+            if(!claim.Take())Status=new Status(Light.Problem,"An older helper for it is still running");
             else try {
                 var r=app.Read();
                 if(app.Path!=null)AppPath=app.Path;
@@ -135,7 +134,7 @@ internal sealed class TrimModule : Module {
                 before=0;
                 if(r.Processes==0) {
                     rule.Forget(); saved=0;
-                    Status=new Status(Light.Absent,appName+" isn't running");
+                    Status=new Status(Light.Absent,"Not running");
                 } else {
                     if(r.OnScreen)saved=0;
                     if(rule.ShouldTrim(now,r.OnScreen,r.Bytes,busy)) {
@@ -155,7 +154,7 @@ internal sealed class TrimModule : Module {
                 before=0;
                 if(e.Message!=lastError)Log.Write(Name,"skipped: "+e.Message); // Once per problem, not every tick.
                 lastError=e.Message;
-                Status=new Status(Light.Problem,"Can't read "+appName+": "+e.Message);
+                Status=new Status(Light.Problem,"Can't read it: "+e.Message);
             }
             poke.WaitOne(TickSeconds*1000);
         }

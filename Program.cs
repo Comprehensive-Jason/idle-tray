@@ -25,8 +25,8 @@ internal sealed class Program : ApplicationContext {
         whisper=new WhisperModule();
         modules=new List<Module>{
             whisper,
-            new TrimModule("ClickUp","ClickUp Idle","ClickUp","ClickUp.exe",@"Local\ClickUpIdle"),
-            new TrimModule("Todoist","Todoist Idle","Todoist","Todoist.exe",@"Local\IdleTray-Todoist"),
+            new ClickUp(),
+            new Todoist(),
             new DriveModule()
         };
         string saved=Settings.Read(Settings.TrayModule,whisper.Id);
@@ -86,7 +86,7 @@ internal sealed class Program : ApplicationContext {
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Item("Pause Superwhisper now",false,whisper.PauseNow));
         menu.Items[2].Enabled=whisper.Status.Light==Light.Awake;
-        menu.Items.Add(Item("Trim Superwhisper's RAM when paused",whisper.TrimWhenPaused,()=>{if(!whisper.SetTrimWhenPaused(!whisper.TrimWhenPaused))Warn("Whisper Idle");}));
+        menu.Items.Add(Item("Trim Superwhisper's RAM when paused",whisper.TrimWhenPaused,()=>{if(!whisper.SetTrimWhenPaused(!whisper.TrimWhenPaused))Warn("Superwhisper");}));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Item("Start at sign-in",StartsAtSignIn(),()=>SetStartsAtSignIn(!StartsAtSignIn())));
         menu.Items.Add(Item("Open the log",false,()=>{
