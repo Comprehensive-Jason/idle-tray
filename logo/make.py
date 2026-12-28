@@ -21,7 +21,7 @@ s16 = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
        + ''.join(f'<rect x="{x}" width="2" height="16" fill="{PIN}"/>' for x in (3, 7, 11))
        + f'<rect y="1" width="16" height="14" rx="3.5" fill="{BODY}"/>'
        + ''.join(f'<rect x="{x}" y="{y}" width="{w}" height="1" fill="{FACE}"/>' for x, y, w in
-                 ((2, 6, 1), (3, 7, 2), (5, 6, 1), (10, 6, 1), (11, 7, 2), (13, 6, 1), (7, 11, 2)))
+                 ((2, 6, 1), (5, 6, 1), (2, 7, 4), (3, 8, 2), (10, 6, 1), (13, 6, 1), (10, 7, 4), (11, 8, 2), (6, 11, 4)))
        + '</svg>')
 
 def png(size):
