@@ -1,7 +1,7 @@
 # Builds with the C# compiler that ships with Windows; nothing to install.
+param([string]$Out = (Join-Path $PSScriptRoot 'dist'))
 $ErrorActionPreference = 'Stop'
 $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$out = Join-Path $PSScriptRoot 'dist'
 [void][IO.Directory]::CreateDirectory($out)
 $shared = 'Module', 'Superwhisper', 'Cycle', 'Hotkeys', 'WhisperModule', 'DriveModule', 'ScreenView', 'TrimModule', 'Icons', 'Panel' | ForEach-Object { "$PSScriptRoot\$_.cs" }
 $flags = '/nologo', '/warnaserror', '/optimize+', '/platform:x64', "/win32manifest:$PSScriptRoot\app.manifest"

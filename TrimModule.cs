@@ -69,7 +69,7 @@ internal sealed class App {
     // The list of ids may be a few seconds old, and Windows reuses ids.
     bool IsApp(IntPtr h) {
         var path=new StringBuilder(1024); int size=path.Capacity;
-        Need(QueryFullProcessImageNameW(h,0,path,ref size));
+        if(!QueryFullProcessImageNameW(h,0,path,ref size))return false; // It is shutting down.
         if(!String.Equals(System.IO.Path.GetFileName(path.ToString()),exe,StringComparison.OrdinalIgnoreCase))return false;
         Path=path.ToString();
         return true;

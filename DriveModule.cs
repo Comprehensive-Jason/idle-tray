@@ -147,7 +147,8 @@ internal sealed class DriveModule : Module {
         if(leases.Count>0){
             if(host.HasExited || views.Exists(p=>p.HasExited))Reset("target changed");
             // Opening a window can freeze Drive on its paused WebView before Windows reports any
-            // window event. Windows marks it as not responding after 5 seconds.
+            // window event. Windows marks it as not responding after 5 seconds. (It still answers sent
+            // messages then, so a ping with SendMessageTimeout can't tell.)
             else if(AnyWindow(w=>IsHost(w) && IsHungAppWindow(w)))Wake("stuck");
             else if(AnyWindow(w=>IsWindowVisible(w) && Relevant(w)))Wake("visible");
         } else if(idle.Elapsed.TotalSeconds>=HiddenSeconds){
