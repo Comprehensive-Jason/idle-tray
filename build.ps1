@@ -7,9 +7,10 @@ $shared = 'Module', 'ScreenView', 'TrimModule', 'Icons', 'Panel' | ForEach-Objec
 $shared += (Get-ChildItem "$PSScriptRoot\Apps" -Recurse -Filter *.cs).FullName
 $flags = '/nologo', '/warnaserror', '/optimize+', '/platform:x64', "/win32manifest:$PSScriptRoot\app.manifest"
 $flags += 'Management', 'Web.Extensions', 'Windows.Forms', 'Drawing' | ForEach-Object { "/r:System.$_.dll" }
+$flags += "/win32icon:$PSScriptRoot\IdleTray.ico"
 & $compiler @flags "/out:$out\Checks.exe" @shared "$PSScriptRoot\Checks.cs"
 if ($LASTEXITCODE) { throw 'Compiling the checks failed' }
 & "$out\Checks.exe"
 if ($LASTEXITCODE) { throw 'Checks failed' }
-& $compiler @flags /target:winexe "/win32icon:$PSScriptRoot\IdleTray.ico" "/out:$out\IdleTray.exe" @shared "$PSScriptRoot\Program.cs"
+& $compiler @flags /target:winexe "/out:$out\IdleTray.exe" @shared "$PSScriptRoot\Program.cs"
 if ($LASTEXITCODE) { throw 'Build failed' }

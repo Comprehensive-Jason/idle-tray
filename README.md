@@ -1,3 +1,5 @@
+<img src="logo/logo.svg" width="96" alt="A green memory chip, asleep">
+
 # Idle Tray
 
 One tray icon for Windows 11 that stops four desktop apps from holding RAM (and, for two of them, using CPU) while you aren't looking at them. Each can be switched on or off by itself.
@@ -66,6 +68,7 @@ Pausing relies on undocumented Windows calls (`NtCreateProcessStateChange` and `
   - `GoogleDrive.cs`: finding, pausing, and waking its window
   - `Superwhisper/`: `WhisperModule.cs`, with `Target.cs` (finding and pausing it), `Cycle.cs` (when a dictation is finished), and `Hotkeys.cs` (its shortcuts)
 - `Checks.cs`: tests
+- `logo/make.py`: draws the logo and the icon
 
 ## Adding an app
 

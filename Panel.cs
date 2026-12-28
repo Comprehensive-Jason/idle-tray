@@ -189,7 +189,9 @@ internal sealed class Panel : Form {
         var g=e.Graphics;
         g.InterpolationMode=InterpolationMode.HighQualityBicubic;
         const TextFormatFlags one=TextFormatFlags.Left|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.VerticalCenter;
-        TextRenderer.DrawText(g,"Idle Tray",title,new Rectangle(pad,S(14),Width-2*pad,S(28)),theme.Text,one);
+        var logo=Icons.ForApp(Application.ExecutablePath,S(24));
+        if(logo!=null)g.DrawImage(logo,pad+S(2),S(16),S(24),S(24)); // Centered above the apps' icons.
+        TextRenderer.DrawText(g,"Idle Tray",title,new Rectangle(pad+S(42),S(14),Width-2*pad-S(42),S(28)),theme.Text,one);
         int icon=S(28), left=pad+icon+S(14), right=switches[0].Left-S(10);
         for(int i=0;i<modules.Count;i++){
             var m=modules[i];
