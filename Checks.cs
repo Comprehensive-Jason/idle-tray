@@ -135,6 +135,26 @@ internal class Checks {
             return !shows;
         }
     }
+    // An app closing and starting again, with a process list that is up to 20 seconds old.
+    static void CheckRestart(){
+        var app=new App(Path.GetFileName(Process.GetCurrentProcess().MainModule.FileName));
+        string name="IdleTrayCheck"+Guid.NewGuid().ToString("N");
+        using(new EventWaitHandle(false,EventResetMode.AutoReset,name)){
+            using(var a=Child("worker "+name)){
+                Processes.Renew();
+                Assert(app.Read().Processes==2 && app.Read().Bytes>0,"finds both processes");
+                a.Kill(); a.WaitForExit();
+                Assert(app.Read().Processes==1,"skips one that closed since the list was made");
+                app.Trim();
+            }
+            using(var b=Child("worker "+name)){
+                Processes.Renew();
+                Assert(app.Read().Processes==2,"finds it after a restart");
+                b.Kill(); b.WaitForExit();
+            }
+        }
+        Assert(new App("no-such-program.exe").Read().Processes==0,"an app that isn't running");
+    }
     // The same question with real windows on the real screen, for about 6 seconds.
     static void CheckWindows(){
         var me=new[]{Process.GetCurrentProcess().Id};
@@ -170,10 +190,21 @@ internal class Checks {
             new Fake("c","Todoist Idle",Light.Problem,"Can't read Todoist: Access is denied, and so on until the text runs out",local+@"\Programs\todoist\Todoist.exe"),
             new Fake("d","Drive Idle",Light.Absent,"Google Drive isn't running",null)};
         Settings.Key=@"HKEY_CURRENT_USER\Software\IdleTrayShot";
-        using(var p=new Panel(list,()=>list[0],m=>{},w=>{})){
-            var h=p.Handle;
-            ((Switch)p.Controls[3]).Checked=false;
-            using(var b=new Bitmap(p.Width,p.Height)){p.DrawToBitmap(b,new Rectangle(Point.Empty,p.Size)); b.Save(file);}
+        using(var all=new Bitmap(1100,560))
+        using(var g=Graphics.FromImage(all)){
+            g.Clear(Color.Gray);
+            for(int i=0;i<2;i++)using(var p=new Panel(list,()=>list[0],m=>{},w=>{},new Theme(i==0))){
+                p.Location=new Point(-9000,-9000); p.Show(); // Off every screen, so the switches exist to be drawn.
+                ((Switch)p.Controls[3]).Checked=false;
+                using(var b=new Bitmap(p.Width,p.Height)){p.DrawToBitmap(b,new Rectangle(Point.Empty,p.Size)); g.DrawImage(b,20+i*(p.Width+20),10,p.Width,p.Height);}
+            }
+            int x=20; // Tray badges: each app in each state, on a dark and a light taskbar.
+            g.FillRectangle(Brushes.Black,0,470,1100,45); g.FillRectangle(Brushes.WhiteSmoke,0,515,1100,45);
+            foreach(Light light in Enum.GetValues(typeof(Light)))foreach(var m in list){
+                IntPtr h; var icon=Icons.Badge(new Fake(m.Id,m.Name,light,"",m.AppPath),out h);
+                g.DrawIcon(icon,x,476); g.DrawIcon(icon,x,521); Icons.Release(icon,h); x+=40;
+            }
+            all.Save(file);
         }
         Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\IdleTrayShot",false);
     }
@@ -208,6 +239,7 @@ internal class Checks {
         CheckSettings();
         CheckRule();
         CheckScreen();
+        CheckRestart();
         c.Down(false);c.Down(false);c.Completed(5);
         Assert(c.Held && !c.Ready(60000,2,false),"held and repeat");
         c.Up(0,1);

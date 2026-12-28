@@ -10,10 +10,14 @@ using Microsoft.Win32;
 internal sealed class Theme {
     public readonly bool Dark;
     public readonly Color Back, Card, Line, Text, Dim, Accent, Knob, Hover;
-    public Theme(){
-        const string themes=@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\";
-        object light=Registry.GetValue(themes+@"Themes\Personalize","AppsUseLightTheme",1);
-        Dark=light is int && (int)light==0;
+    public Theme():this(WindowsIsDark()){}
+    static bool WindowsIsDark(){
+        object light=Registry.GetValue(Themes+@"Themes\Personalize","AppsUseLightTheme",1);
+        return light is int && (int)light==0;
+    }
+    const string Themes=@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\";
+    public Theme(bool dark){
+        Dark=dark;
         Back=Dark?Color.FromArgb(36,36,36):Color.FromArgb(243,243,243);
         Card=Dark?Color.FromArgb(45,45,45):Color.FromArgb(251,251,251);
         Hover=Dark?Color.FromArgb(58,58,58):Color.FromArgb(234,234,234);
@@ -23,7 +27,7 @@ internal sealed class Theme {
         Knob=Dark?Color.FromArgb(20,20,20):Color.White;
         Accent=Dark?Color.FromArgb(76,194,255):Color.FromArgb(0,95,184);
         // Eight colors from lightest to darkest, four bytes each. Windows uses the second on dark and the fifth on light.
-        var palette=Registry.GetValue(themes+@"Explorer\Accent","AccentPalette",null) as byte[];
+        var palette=Registry.GetValue(Themes+@"Explorer\Accent","AccentPalette",null) as byte[];
         int at=Dark?4:16;
         if(palette!=null && palette.Length>=at+3)Accent=Color.FromArgb(palette[at],palette[at+1],palette[at+2]);
     }
@@ -109,7 +113,7 @@ internal sealed class Panel : Form {
     [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point p,uint flags);
     [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor,int type,out uint x,out uint y);
     readonly IList<Module> modules;
-    readonly Theme theme=new Theme();
+    readonly Theme theme;
     readonly float s;
     readonly Font title, name, small;
     readonly List<Switch> switches=new List<Switch>();
@@ -117,8 +121,8 @@ internal sealed class Panel : Form {
     readonly int top, row, pad;
     ContextMenuStrip menu;
     string shown="";
-    public Panel(IList<Module> modules,Func<Module> chosen,Action<Module> choose,Action<string> warn){
-        this.modules=modules;
+    public Panel(IList<Module> modules,Func<Module> chosen,Action<Module> choose,Action<string> warn,Theme theme){
+        this.modules=modules; this.theme=theme;
         var at=Cursor.Position;
         uint dx,dy;
         s=GetDpiForMonitor(MonitorFromPoint(at,2),0,out dx,out dy)==0 ? dx/96f : 1f;

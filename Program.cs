@@ -49,7 +49,7 @@ internal sealed class Program : ApplicationContext {
     void Toggle(){if(panel==null && unchecked(Environment.TickCount-closedAt)>300)Open();}
     void Open(){
         if(panel!=null){panel.Activate(); return;}
-        panel=new Panel(modules,()=>chosen,Choose,Warn);
+        panel=new Panel(modules,()=>chosen,Choose,Warn,new Theme());
         panel.FormClosed+=delegate {panel=null; closedAt=Environment.TickCount;};
         panel.Show();
         panel.Activate();
