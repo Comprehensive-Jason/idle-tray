@@ -51,6 +51,8 @@ internal sealed class Target : IDisposable {
         using(var search=new ManagementObjectSearcher("SELECT ProcessId,CommandLine FROM Win32_Process WHERE Name='msedgewebview2.exe' AND ParentProcessId="+parent.Id))
         using(var rows=search.Get()) foreach(ManagementObject row in rows) {
             string cmd=(string)row["CommandLine"] ?? "";
+            // Dictation runs on the main page. The settings and setup windows have a WebView of their own.
+            if(cmd.IndexOf(@"\com.superwhisper.app\EBWebView_Main\",StringComparison.OrdinalIgnoreCase)<0)continue;
             if(renderer ? !cmd.Contains("--type=renderer") : cmd.Contains("--type="))continue;
             if(found!=null)throw new Exception("Multiple WebView targets. Leave awake.");
             found=Process.GetProcessById(Convert.ToInt32(row["ProcessId"]));
@@ -60,12 +62,22 @@ internal sealed class Target : IDisposable {
         if(found==null)throw new Exception("No matching WebView. Start Superwhisper first.");
         return found;
     }
+    // Superwhisper can run a second copy of itself as its crash reporter. The app is the one that isn't.
+    static Process FindApp() {
+        Process found=null;
+        using(var search=new ManagementObjectSearcher("SELECT ProcessId,CommandLine FROM Win32_Process WHERE Name='Superwhisper.exe'"))
+        using(var rows=search.Get()) foreach(ManagementObject row in rows) {
+            if(((string)row["CommandLine"] ?? "").Contains("--crash-reporter-server="))continue;
+            if(found!=null)throw new Exception("Start one copy of Superwhisper first.");
+            found=Process.GetProcessById(Convert.ToInt32(row["ProcessId"]));
+        }
+        if(found==null || found.ProcessName!="Superwhisper")throw new Exception("Start one copy of Superwhisper first.");
+        return found;
+    }
     public Target() {
         Root=Path.Combine(AppDataRoot,"recordings");
         PreferencesPath=Path.Combine(AppDataRoot,"preferences.json");
-        Process[] apps=Process.GetProcessesByName("Superwhisper");
-        if(apps.Length!=1)throw new Exception("Start one copy of Superwhisper first.");
-        App=apps[0];
+        App=FindApp();
         string path=App.MainModule.FileName;
         if(!String.Equals(path,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"superwhisper","Superwhisper.exe"),StringComparison.OrdinalIgnoreCase))
             throw new Exception("Unexpected Superwhisper installation.");
