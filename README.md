@@ -14,6 +14,20 @@ One tray icon for Windows 11 that stops desktop apps from holding RAM (and, for 
 
 > Unofficial, and not affiliated with any of these companies. The proper fixes belong in the apps themselves.
 
+## Install
+
+Download `IdleTray-...-setup.exe` from the [latest release](https://github.com/Comprehensive-Jason/idle-tray/releases/latest) and run it. It installs for your user only, without administrator rights. The installer isn't signed, so Windows may warn about it.
+
+**To install and update with [UniGetUI](https://github.com/Devolutions/UniGetUI)** instead, add this repository as a source once. In PowerShell as administrator:
+
+```powershell
+irm https://raw.githubusercontent.com/Comprehensive-Jason/idle-tray/main/packaging/setup-unigetui.ps1 | iex
+```
+
+Restart UniGetUI and look for "Idle Tray". [The script](packaging/setup-unigetui.ps1) adds one entry to UniGetUI's software catalog and lets that source offer unsigned installers; UniGetUI still checks each download against the release's SHA-256.
+
+An update closes Idle Tray (which wakes every app), then starts it again. Uninstalling keeps your settings and the log.
+
 ## Use
 
 - **Left-click the tray icon** for the panel: a switch and a live status for each app. Click an app's row to show its status in the tray icon (Superwhisper's at first).
@@ -44,7 +58,7 @@ Some programs are never trimmed or offered: security software, anti-cheat, games
 
 ## Build
 
-There is no download. Build it with the C# compiler that ships with Windows:
+It needs only the C# compiler that ships with Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
@@ -77,6 +91,7 @@ Pausing relies on undocumented Windows calls (`NtCreateProcessStateChange` and `
   - `GoogleDrive.cs`: finding, pausing, and waking its window
   - `Superwhisper/`: `WhisperModule.cs`, with `Target.cs` (finding and pausing it), `Cycle.cs` (when a dictation is finished), and `Hotkeys.cs` (its shortcuts)
 - `Checks.cs`: tests
+- `packaging/`: the installer, the files of a release, and a test that installs, updates, and uninstalls it with UniGetUI. To release, change `VERSION`, commit, and push a matching tag such as `v1.0.0`
 - `logo/make.py`: draws the logo and the icon
 
 ## Adding an app in code

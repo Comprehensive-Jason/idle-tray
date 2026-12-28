@@ -152,7 +152,7 @@ internal sealed class Program : ApplicationContext {
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Log.Write("Idle Tray","started");
+            Log.Write("Idle Tray","started, version "+Application.ProductVersion);
             try {Application.Run(new Program(show,quit));}
             catch(Exception e){Log.Write("Idle Tray","stopped by a problem: "+e); throw;}
             Log.Write("Idle Tray","stopped");

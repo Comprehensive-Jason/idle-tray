@@ -1,0 +1,73 @@
+name: Release
+
+# Pushing a tag such as v1.0.0 builds that version, tests it with the real UniGetUI, and publishes it
+# as a GitHub release, which UniGetUI reads as a package feed. Run by hand, it only builds and tests.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        persist-credentials: false
+
+    - name: Check that the tag matches VERSION
+      if: github.ref_type == 'tag'
+      run: |
+        $version = (Get-Content VERSION).Trim()
+        if ($env:GITHUB_REF_NAME -ne "v$version") { throw "The tag is $env:GITHUB_REF_NAME, but VERSION says $version" }
+
+    - name: Build
+      run: |
+        ./packaging/release.ps1 -Out release
+        ./packaging/release.ps1 -Out old -Version 0.0.1
+
+    - name: Install, update, and uninstall with UniGetUI
+      run: |
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest https://github.com/Devolutions/UniGetUI/releases/download/v2027.1.0/UniGetUI.x64.zip -OutFile UniGetUI.zip
+        Expand-Archive UniGetUI.zip UniGetUI
+        ./packaging/setup-unigetui.ps1 -Feed http://localhost:8123/
+        ./packaging/test-release.ps1 -Old old -New release -UniGetUI UniGetUI
+
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: release
+        path: |
+          release/*
+          !release/bin
+        if-no-files-found: error
+        retention-days: 7
+
+  publish:
+    name: Publish
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      with:
+        name: release
+        path: release
+
+    - name: Create the release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "Idle Tray ${GITHUB_REF_NAME#v}" --generate-notes release/*
