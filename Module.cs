@@ -19,18 +19,20 @@ internal sealed class Status {
 // One app being looked after. Each module works on its own thread, so a slow check of one app never delays another
 // (above all the keyboard hook that wakes Superwhisper). The panel only reads Status and sets Enabled.
 internal abstract class Module {
-    public readonly string Id, Name;
+    public readonly string Id, Name, Exe;
+    long saved;
     volatile bool enabled;
     volatile Status status;
     volatile string appPath;
     Thread thread;
-    protected Module(string id,string name){
-        Id=id; Name=name;
+    protected Module(string id,string name,string exe){
+        Id=id; Name=name; Exe=exe;
         enabled=Settings.Read(id,true);
         status=new Status(enabled?Light.Waiting:Light.Off,enabled?"Starting":"Off");
     }
     public bool Enabled {get{return enabled;}}
     public Status Status {get{return status;} protected set{status=value;}}
+    public long Saved {get{return Interlocked.Read(ref saved);} protected set{Interlocked.Exchange(ref saved,value);}} // Bytes kept out of RAM right now.
     public string AppPath {get{return appPath;} protected set{appPath=value;}} // Where the app's own icon comes from.
     public bool SetEnabled(bool on){enabled=on; bool saved=Settings.Write(Id,on); Poke(); return saved;}
     public void Start(){
@@ -42,7 +44,7 @@ internal abstract class Module {
     void Guarded(){
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException); // For this thread, so a bug ends up below.
         try {Run();}
-        catch(Exception e){Log.Write(Name,"stopped: "+e); Status=new Status(Light.Problem,"Stopped: "+e.Message);}
+        catch(Exception e){Log.Write(Name,"stopped: "+e); Saved=0; Status=new Status(Light.Problem,"Stopped: "+e.Message);}
     }
     protected abstract void Run();
     protected abstract void Poke();       // Look at Enabled again soon.
@@ -69,7 +71,7 @@ internal sealed class Claim {
 // Per-user settings, kept in the registry so rebuilding or moving the exe never loses them.
 internal static class Settings {
     public static string Key=@"HKEY_CURRENT_USER\Software\IdleTray";
-    public const string TrayModule="TrayModule", TrimWhenPaused="TrimWhenPaused";
+    public const string TrayModule="TrayModule", TrimWhenPaused="TrimWhenPaused", AddedApps="AddedApps";
     public static bool Read(string name,bool otherwise){
         try {object v=Registry.GetValue(Key,name,null); return v is int ? (int)v!=0 : otherwise;}
         catch(Exception){return otherwise;}
@@ -77,6 +79,10 @@ internal static class Settings {
     public static string Read(string name,string otherwise){
         try {return Registry.GetValue(Key,name,null) as string ?? otherwise;}
         catch(Exception){return otherwise;}
+    }
+    public static string[] ReadList(string name){
+        try {return Registry.GetValue(Key,name,null) as string[] ?? new string[0];}
+        catch(Exception){return new string[0];}
     }
     public static bool Write(string name,object value){
         try {
@@ -111,6 +117,7 @@ internal static class Processes {
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool Process32NextW(IntPtr snapshot,ref Entry entry);
     [DllImport("kernel32.dll")] static extern bool ProcessIdToSessionId(int pid,out int session);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    public const string WebView="msedgewebview2.exe";
     static readonly int mySession=FindMySession();
     static int FindMySession(){using(var self=Process.GetCurrentProcess())return self.SessionId;}
     // Listing every process costs about 11 ms of CPU, so all modules share one list and renew it every 20 seconds.
@@ -119,16 +126,33 @@ internal static class Processes {
     static readonly TimeSpan keep=TimeSpan.FromSeconds(20);
     static readonly Stopwatch age=new Stopwatch();
     static Dictionary<string,List<int>> list;
+    static List<KeyValuePair<int,int>> webViews; // Each WebView2 process and its parent.
     public static void Renew(){lock(gate)list=null;}
+    static void Fresh(){if(list==null || age.Elapsed>keep){list=Snapshot(); age.Restart();}}
+    public static List<string> Names(){lock(gate){Fresh(); return new List<string>(list.Keys);}}
+    // An app that draws its window with WebView2 keeps most of its memory in processes it shares a parent chain with.
+    public static List<int> WithWebViews(string exe){
+        lock(gate){
+            var ids=Named(exe);
+            if(ids.Count==0)return ids;
+            var all=new HashSet<int>(ids);
+            for(int before=-1;before!=all.Count;){
+                before=all.Count;
+                foreach(var w in webViews)if(all.Contains(w.Value))all.Add(w.Key);
+            }
+            return new List<int>(all);
+        }
+    }
     public static List<int> Named(string exe){
         lock(gate){
-            if(list==null || age.Elapsed>keep){list=Snapshot(); age.Restart();}
+            Fresh();
             List<int> ids;
             return list.TryGetValue(exe,out ids) ? new List<int>(ids) : new List<int>();
         }
     }
     static Dictionary<string,List<int>> Snapshot(){
         var found=new Dictionary<string,List<int>>(StringComparer.OrdinalIgnoreCase);
+        webViews=new List<KeyValuePair<int,int>>();
         IntPtr s=CreateToolhelp32Snapshot(2,0);
         if(s==new IntPtr(-1))return found;
         try {
@@ -139,6 +163,7 @@ internal static class Processes {
                 List<int> ids;
                 if(!found.TryGetValue(e.Exe,out ids))found[e.Exe]=ids=new List<int>();
                 ids.Add(e.Id);
+                if(e.Exe.Equals(WebView,StringComparison.OrdinalIgnoreCase))webViews.Add(new KeyValuePair<int,int>(e.Id,e.Parent));
             }
         } finally {CloseHandle(s);}
         return found;

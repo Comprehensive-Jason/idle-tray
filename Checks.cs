@@ -115,6 +115,7 @@ internal class Checks {
         Assert(Showing(P(0,0,1920,1080,false,solid:false),P(100,100,800,600,true)),"a see-through overlay is not cover");
         Assert(Showing(P(0,0,1920,1080,false),P(100,100,800,600,true,active:true)),"the active window always shows");
         Assert(Showing(P(0,0,1920,1080,false),P(1800,100,800,600,true)),"spills onto the second screen");
+        Assert(!Showing(P(0,0,18,18,true)),"a tiny helper window does not count");
         Assert(!Showing(P(5000,100,800,600,true)),"parked outside every screen");
         Assert(!Showing(P(0,0,1920,1080,false),P(100,100,800,600,true),P(200,200,300,300,true)),"two covered windows");
     }
@@ -155,6 +156,51 @@ internal class Checks {
         }
         Assert(new App("no-such-program.exe").Read().Processes==0,"an app that isn't running");
     }
+    static void CheckSavings(){
+        const long mb=1<<20;
+        var b=new Baseline();
+        Assert(b.Saved(10*mb,100*mb)==0,"nothing saved before a trim");
+        b.Begin(500*mb,1000*mb);
+        Assert(b.Saved(30*mb,1000*mb)==470*mb,"counts what left RAM");
+        Assert(b.Saved(30*mb,500*mb)==220*mb,"does not count memory the app freed itself");
+        Assert(b.Saved(600*mb,1000*mb)==0,"never negative");
+        b.Begin(160*mb,1000*mb);
+        Assert(b.Saved(30*mb,1000*mb)==470*mb,"a second trim keeps the first size");
+        b.End(); Assert(b.Saved(30*mb,1000*mb)==0,"ends when the app is back");
+        var c=new Compressed();
+        for(int i=0;i<20;i++)c.Observe(500*mb,250*mb);
+        Assert(Math.Abs(c.Share-0.5)<0.01 && Math.Abs(c.Net(100*mb)-50*mb)<mb,"subtracts what stays in RAM compressed");
+        for(int i=0;i<60;i++)c.Observe(500*mb,-900*mb);
+        Assert(c.Share==0.25,"never claims a trim was free");
+    }
+    static void CheckAdding(){
+        foreach(var exe in new[]{"MsMpEng.exe","explorer.exe","steam.exe","vgc.exe","msedgewebview2.exe","LogiOptionsPlus_Agent.exe",""})Assert(NeverTouch.Exe(exe),"never touches "+(exe==""?"a nameless program":exe));
+        foreach(var exe in new[]{"Obsidian.exe","logioptionsplus.exe","T3 Code (Beta).exe","Raycast.exe"})Assert(!NeverTouch.Exe(exe),"may trim "+exe);
+        Assert(NeverTouch.Path(@"D:\SteamLibrary\steamapps\common\x\x.exe") && NeverTouch.Path(Environment.SystemDirectory+@"\x.exe") && !NeverTouch.Path(@"C:\Program Files\x\x.exe"),"never touches games or Windows by folder");
+        string sub=@"Software\IdleTrayCheck"+Guid.NewGuid().ToString("N"), real=Settings.Key;
+        Settings.Key=@"HKEY_CURRENT_USER\"+sub;
+        try {
+            Assert(AddedApp.Load(new string[0]).Count==0,"no added apps at first");
+            Assert(AddedApp.Save(new Module[]{new AddedApp("Obsidian.exe","Obsidian"),new Fake("a","Built in",Light.Off,"",null)}),"added apps are saved");
+            var back=AddedApp.Load(new string[0]);
+            Assert(back.Count==1 && back[0].Exe=="Obsidian.exe" && back[0].Name=="Obsidian","added apps come back");
+            Settings.Write(Settings.AddedApps,new[]{"explorer.exe|Explorer","ClickUp.exe|ClickUp","junk","A.exe|A","a.exe|A"});
+            Assert(AddedApp.Load(new[]{"clickup.exe"}).Count==1,"skips forbidden, built in, broken, and repeated entries");
+        } finally {Settings.Key=real; Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(sub,false);}
+    }
+    // Read only: what the "Add an app" menu would offer, what is playing sound, and how long those take.
+    static void PrintFound(){
+        var t=Stopwatch.StartNew();
+        var list=Candidate.Find(new string[0]);
+        Console.WriteLine("Found in "+t.ElapsedMilliseconds+" ms:");
+        foreach(var c in list)Console.WriteLine("  {0,6} MB  {1}  ({2})",c.Bytes>>20,c.Name,c.Exe);
+        t.Restart();
+        var sound=Audio.Active();
+        Console.WriteLine("Sound, in "+t.ElapsedMilliseconds+" ms:");
+        foreach(int id in sound)try {using(var p=Process.GetProcessById(id))Console.WriteLine("  "+id+" "+p.ProcessName);} catch(ArgumentException){}
+        t.Restart();
+        Console.WriteLine("Compressed memory: "+(Compressed.Size()>>20)+" MB, in "+t.ElapsedMilliseconds+" ms");
+    }
     // The same question with real windows on the real screen, for about 6 seconds.
     static void CheckWindows(){
         var me=new[]{Process.GetCurrentProcess().Id};
@@ -171,7 +217,7 @@ internal class Checks {
         }
     }
     sealed class Fake : Module {
-        public Fake(string id,string name,Light light,string text,string path):base(id,name){Status=new Status(light,text); AppPath=path;}
+        public Fake(string id,string name,Light light,string text,string path,long saved=0):base(id,name,"fake.exe"){Status=new Status(light,text); AppPath=path; Saved=saved;}
         protected override void Run(){} protected override void Poke(){} public override void RequestStop(){}
     }
     // One reading of ClickUp and Todoist, as the trim modules see them.
@@ -186,23 +232,23 @@ internal class Checks {
         string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var list=new List<Module>{
             new Fake("a","Superwhisper",Light.Saving,"Paused until the next dictation",local+@"\superwhisper\Superwhisper.exe"),
-            new Fake("b","ClickUp",Light.Saving,"Off screen, 84 MB (was 541 MB)",local+@"\Programs\desktop\ClickUp.exe"),
+            new Fake("b","ClickUp",Light.Saving,"Off screen, 84 MB (was 541 MB)",local+@"\Programs\desktop\ClickUp.exe",457L<<20),
             new Fake("c","Todoist",Light.Problem,"Can't read it: Access is denied, and so on until the text runs out",local+@"\Programs\todoist\Todoist.exe"),
             new Fake("d","Google Drive",Light.Absent,"Not running",null)};
         Settings.Key=@"HKEY_CURRENT_USER\Software\IdleTrayShot";
-        using(var all=new Bitmap(1100,560))
+        using(var all=new Bitmap(1100,580))
         using(var g=Graphics.FromImage(all)){
             g.Clear(Color.Gray);
-            for(int i=0;i<2;i++)using(var p=new Panel(list,()=>list[0],m=>{},w=>{},new Theme(i==0))){
+            for(int i=0;i<2;i++)using(var p=new Panel(list,()=>list[0],m=>{},w=>{},c=>{},a=>{},new Theme(i==0),Cursor.Position)){
                 p.Location=new Point(-9000,-9000); p.Show(); // Off every screen, so the switches exist to be drawn.
                 ((Switch)p.Controls[3]).Checked=false;
                 using(var b=new Bitmap(p.Width,p.Height)){p.DrawToBitmap(b,new Rectangle(Point.Empty,p.Size)); g.DrawImage(b,20+i*(p.Width+20),10,p.Width,p.Height);}
             }
             int x=20; // Tray badges: each app in each state, on a dark and a light taskbar.
-            g.FillRectangle(Brushes.Black,0,470,1100,45); g.FillRectangle(Brushes.WhiteSmoke,0,515,1100,45);
+            g.FillRectangle(Brushes.Black,0,490,1100,45); g.FillRectangle(Brushes.WhiteSmoke,0,535,1100,45);
             foreach(Light light in Enum.GetValues(typeof(Light)))foreach(var m in list){
                 IntPtr h; var icon=Icons.Badge(new Fake(m.Id,m.Name,light,"",m.AppPath),out h);
-                g.DrawIcon(icon,x,476); g.DrawIcon(icon,x,521); Icons.Release(icon,h); x+=40;
+                g.DrawIcon(icon,x,496); g.DrawIcon(icon,x,541); Icons.Release(icon,h); x+=40;
             }
             all.Save(file);
         }
@@ -210,6 +256,7 @@ internal class Checks {
     }
     [STAThread] static void Main(string[] args){
         if(args.Length==1 && args[0]=="--status"){PrintStatus(); return;}
+        if(args.Length==1 && args[0]=="--found"){PrintFound(); return;}
         if(args.Length==1 && args[0]=="--windows"){CheckWindows(); return;}
         if(args.Length==4 && args[0]=="cover"){
             var f=new Quiet(int.Parse(args[1]),int.Parse(args[2]),double.Parse(args[3],System.Globalization.CultureInfo.InvariantCulture));
@@ -240,6 +287,8 @@ internal class Checks {
         CheckRule();
         CheckScreen();
         CheckRestart();
+        CheckSavings();
+        CheckAdding();
         c.Down(false);c.Down(false);c.Completed(5);
         Assert(c.Held && !c.Ready(60000,2,false),"held and repeat");
         c.Up(0,1);

@@ -31,6 +31,8 @@ internal struct Reading {
     public int Processes;
     public bool OnScreen;
     public long Bytes;      // Private memory in RAM, the figure Task Manager shows.
+    public long Commit;     // All private memory it has asked for, in RAM or not.
+    public List<int> Ids;
     public TimeSpan Cpu;
 }
 
@@ -39,14 +41,8 @@ internal sealed class App {
     [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr OpenProcess(uint access,bool inherit,int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll",SetLastError=true)] static extern bool K32EmptyWorkingSet(IntPtr process);
-    [DllImport("kernel32.dll",SetLastError=true)] static extern bool K32GetProcessMemoryInfo(IntPtr process,ref Counters counters,int size);
     [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetProcessTimes(IntPtr process,out long created,out long exited,out long kernel,out long user);
     [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(IntPtr process,uint flags,StringBuilder path,ref int size);
-    [StructLayout(LayoutKind.Sequential)] struct Counters { // PROCESS_MEMORY_COUNTERS_EX2
-        public int Size; public uint Faults;
-        public UIntPtr PeakWorkingSet,WorkingSet,PeakPaged,Paged,PeakNonPaged,NonPaged,Pagefile,PeakPagefile,Private,PrivateWorkingSet;
-        public ulong SharedCommit;
-    }
     const uint QueryLimited=0x1000, SetQuota=0x0100;
     readonly string exe;
     public string Path;
@@ -56,34 +52,35 @@ internal sealed class App {
     // If none can be opened, something else is wrong (such as the app running as administrator).
     int Each(List<int> ids,uint access,Action<IntPtr> act) {
         int done=0;
+        bool mine=false; // The app's own processes come first; WebView2 ones count only once one of those has passed.
         Win32Exception problem=null;
         foreach(int id in ids) {
             IntPtr h=OpenProcess(access,false,id);
             if(h==IntPtr.Zero){problem=new Win32Exception(Marshal.GetLastWin32Error()); continue;}
-            try {if(IsApp(h)){act(h); done++;}} catch(Win32Exception e) {problem=e;} finally {CloseHandle(h);}
+            try {if(IsApp(h,ref mine)){act(h); done++;}} catch(Win32Exception e) {problem=e;} finally {CloseHandle(h);}
         }
         const int gone=87;
         if(done==0 && problem!=null && problem.NativeErrorCode!=gone)throw problem;
         return done;
     }
     // The list of ids may be a few seconds old, and Windows reuses ids.
-    bool IsApp(IntPtr h) {
+    bool IsApp(IntPtr h,ref bool mine) {
         var path=new StringBuilder(1024); int size=path.Capacity;
         if(!QueryFullProcessImageNameW(h,0,path,ref size))return false; // It is shutting down.
-        if(!String.Equals(System.IO.Path.GetFileName(path.ToString()),exe,StringComparison.OrdinalIgnoreCase))return false;
+        string file=System.IO.Path.GetFileName(path.ToString());
+        if(String.Equals(file,Processes.WebView,StringComparison.OrdinalIgnoreCase))return mine;
+        if(!String.Equals(file,exe,StringComparison.OrdinalIgnoreCase) || NeverTouch.Path(path.ToString()))return false;
         Path=path.ToString();
-        return true;
+        return mine=true;
     }
     static void Need(bool ok){if(!ok)throw new Win32Exception(Marshal.GetLastWin32Error());}
     public Reading Read() {
-        var ids=Processes.Named(exe);
-        var r=new Reading();
+        var ids=Processes.WithWebViews(exe);
+        var r=new Reading{Ids=ids};
         if(ids.Count==0)return r;
         r.OnScreen=ScreenView.Shows(ids);
         r.Processes=Each(ids,QueryLimited,h=>{
-            var c=new Counters(); c.Size=Marshal.SizeOf(typeof(Counters));
-            Need(K32GetProcessMemoryInfo(h,ref c,c.Size));
-            r.Bytes+=(long)c.PrivateWorkingSet;
+            Memory.Add(h,ref r.Bytes,ref r.Commit);
             long created,exited,kernel,user;
             Need(GetProcessTimes(h,out created,out exited,out kernel,out user));
             r.Cpu+=TimeSpan.FromTicks(kernel+user);
@@ -92,17 +89,23 @@ internal sealed class App {
         return r;
     }
     public bool Listening(){return Path!=null && Microphone.Busy(Microphone.KeyFor(Path));}
-    public void Trim(){Each(Processes.Named(exe),QueryLimited|SetQuota,h=>Need(K32EmptyWorkingSet(h)));}
+    public void Trim(){Each(Processes.WithWebViews(exe),QueryLimited|SetQuota,h=>Need(K32EmptyWorkingSet(h)));}
+    // For choosing apps: its memory in RAM, or an exception if Windows wouldn't let it be trimmed.
+    public long Size(){
+        long bytes=0, commit=0;
+        Each(Processes.WithWebViews(exe),QueryLimited|SetQuota,h=>Memory.Add(h,ref bytes,ref commit));
+        return bytes;
+    }
 }
 
 // Moves an app's idle memory out of RAM while none of its windows can be seen.
 internal abstract class TrimModule : Module {
-    const int TickSeconds=5;
+    const int TickSeconds=5, SettleSeconds=30; // Windows needs about that long to compress what was trimmed.
     readonly App app;
     readonly Claim claim;
     readonly AutoResetEvent poke=new AutoResetEvent(false);
     volatile bool stopping;
-    protected TrimModule(string id,string name,string exe,string mutex):base(id,name) {
+    protected TrimModule(string id,string name,string exe,string mutex):base(id,name,exe) {
         app=new App(exe); claim=new Claim(mutex);
     }
     static string Mb(long bytes){return (bytes>>20)+" MB";}
@@ -111,12 +114,15 @@ internal abstract class TrimModule : Module {
         var clock=Stopwatch.StartNew();
         TimeSpan lastCpu=TimeSpan.Zero, lastTime=TimeSpan.Zero;
         int lastCount=0;
+        long lastSize=0;
         long before=0;      // Set for the one tick after a trim, to record what stayed out of RAM.
-        long saved=0;       // Size before the latest trim, kept until the app is on screen again.
+        var baseline=new Baseline();    // From the first trim until the app is on screen again.
+        TimeSpan trimmedAt=TimeSpan.Zero;
+        long compressed=-1; // Windows' compressed memory just before the latest trim, or -1 once compared.
         string lastError=null;
         while(!stopping) {
             if(!Enabled) {
-                claim.Release(); rule.Forget(); before=saved=lastCount=0;
+                claim.Release(); rule.Forget(); before=lastCount=0; compressed=-1; baseline.End(); Saved=0;
                 Status=new Status(Light.Off,"Off");
                 poke.WaitOne();
                 continue;
@@ -129,29 +135,36 @@ internal abstract class TrimModule : Module {
                 // CPU can only be compared between two readings of the same set of processes.
                 bool comparable=r.Processes>0 && r.Processes==lastCount && r.Cpu>=lastCpu && now>lastTime;
                 bool busy=!comparable || (r.Cpu-lastCpu).TotalSeconds/(now-lastTime).TotalSeconds>Rule.BusyCores || app.Listening();
+                bool sound=!busy && !r.OnScreen && r.Bytes>Rule.TrimAbove && Audio.Playing(r.Ids);
                 lastCpu=r.Cpu; lastTime=now; lastCount=r.Processes;
                 if(before>0 && r.Processes>0)Log.Write(Name,"trimmed "+Mb(before)+" to "+Mb(r.Bytes)+" after "+TickSeconds+" s");
                 before=0;
                 if(r.Processes==0) {
-                    rule.Forget(); saved=0;
+                    rule.Forget(); baseline.End(); compressed=-1; Saved=0;
                     Status=new Status(Light.Absent,"Not running");
                 } else {
-                    if(r.OnScreen)saved=0;
-                    if(rule.ShouldTrim(now,r.OnScreen,r.Bytes,busy)) {
-                        before=saved=r.Bytes;
+                    if(r.OnScreen){baseline.End(); compressed=-1;}
+                    if(compressed>=0 && (now-trimmedAt).TotalSeconds>=SettleSeconds) {
+                        Compressed.Shared.Observe(lastSize-r.Bytes,Compressed.Size()-compressed);
+                        compressed=-1;
+                    }
+                    if(rule.ShouldTrim(now,r.OnScreen,r.Bytes,busy || sound)) {
+                        before=lastSize=r.Bytes; trimmedAt=now; compressed=Compressed.Size();
                         app.Trim();
+                        baseline.Begin(r.Bytes,r.Commit);
                         Status=new Status(Light.Saving,"Trimming "+Mb(before));
                         poke.WaitOne(TickSeconds*1000);
                         continue;
                     }
+                    Saved=baseline.Saved(r.Bytes,r.Commit);
                     Status=r.OnScreen ? new Status(Light.Awake,"On screen, "+Mb(r.Bytes)) :
-                        saved>r.Bytes ? new Status(Light.Saving,"Off screen, "+Mb(r.Bytes)+" (was "+Mb(saved)+")") :
+                        Saved>0 ? new Status(Light.Saving,"Off screen, "+Mb(r.Bytes)+" (was "+Mb(r.Bytes+Saved)+")") :
                         r.Bytes<=Rule.TrimAbove ? new Status(Light.Saving,"Off screen, "+Mb(r.Bytes)) :
-                        new Status(Light.Waiting,(busy?"Busy off screen, ":"Off screen, trimming soon, ")+Mb(r.Bytes));
+                        new Status(Light.Waiting,(sound?"Playing sound off screen, ":busy?"Busy off screen, ":"Off screen, trimming soon, ")+Mb(r.Bytes));
                 }
                 lastError=null;
             } catch(Exception e) {
-                before=0;
+                before=0; Saved=0;
                 if(e.Message!=lastError)Log.Write(Name,"skipped: "+e.Message); // Once per problem, not every tick.
                 lastError=e.Message;
                 Status=new Status(Light.Problem,"Can't read it: "+e.Message);

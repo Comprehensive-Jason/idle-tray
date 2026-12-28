@@ -1,0 +1,93 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+// Which processes are playing or recording sound right now, from the sessions behind Windows' volume mixer.
+// Adapted from RamPilot (MIT), see THIRD-PARTY-NOTICES.md.
+internal static class Audio {
+    [ComImport,Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class DeviceEnumerator {}
+    // The order of the methods is part of each interface. Methods after the last one used are left out.
+    [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDeviceEnumerator {
+        [PreserveSig] int EnumAudioEndpoints(int flow,uint states,out IDevices devices);
+    }
+    [ComImport,Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevices {
+        [PreserveSig] int GetCount(out uint count);
+        [PreserveSig] int Item(uint index,out IDevice device);
+    }
+    [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IDevice {
+        [PreserveSig] int Activate(ref Guid iid,uint context,IntPtr parameters,[MarshalAs(UnmanagedType.IUnknown)] out object made);
+    }
+    [ComImport,Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISessionManager {
+        [PreserveSig] int GetAudioSessionControl(IntPtr id,uint flags,out IntPtr control);
+        [PreserveSig] int GetSimpleAudioVolume(IntPtr id,uint flags,out IntPtr volume);
+        [PreserveSig] int GetSessionEnumerator(out ISessions sessions);
+    }
+    [ComImport,Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISessions {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetSession(int index,[MarshalAs(UnmanagedType.IUnknown)] out object session);
+    }
+    [ComImport,Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISession {
+        [PreserveSig] int GetState(out int state);
+        [PreserveSig] int GetDisplayName(out IntPtr name);
+        [PreserveSig] int SetDisplayName(IntPtr name,IntPtr context);
+        [PreserveSig] int GetIconPath(out IntPtr path);
+        [PreserveSig] int SetIconPath(IntPtr path,IntPtr context);
+        [PreserveSig] int GetGroupingParam(out Guid group);
+        [PreserveSig] int SetGroupingParam(IntPtr group,IntPtr context);
+        [PreserveSig] int RegisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int UnregisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int GetSessionIdentifier(out IntPtr id);
+        [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr id);
+        [PreserveSig] int GetProcessId(out int pid);
+    }
+    static readonly object gate=new object();
+    static readonly Stopwatch age=new Stopwatch();
+    static HashSet<int> active;
+    static bool logged;
+    // Asking takes a few milliseconds, so the modules share one answer for 4 seconds.
+    public static bool Playing(IEnumerable<int> pids){
+        lock(gate){
+            if(active==null || age.Elapsed.TotalSeconds>4){
+                try {active=Active();}
+                catch(Exception e){ // No sound service, for example.
+                    active=new HashSet<int>();
+                    if(!logged)Log.Write("Idle Tray","can't tell which apps are playing sound: "+e.Message);
+                    logged=true;
+                }
+                age.Restart();
+            }
+            foreach(int id in pids)if(active.Contains(id))return true;
+            return false;
+        }
+    }
+    public static HashSet<int> Active(){
+        var found=new HashSet<int>();
+        var used=new List<object>();
+        try {
+            var all=(IDeviceEnumerator)new DeviceEnumerator(); used.Add(all);
+            IDevices devices;
+            Marshal.ThrowExceptionForHR(all.EnumAudioEndpoints(2,1,out devices)); used.Add(devices); // Speakers and microphones in use.
+            uint count; devices.GetCount(out count);
+            for(uint i=0;i<count;i++){
+                IDevice device; object made; ISessions sessions; int n;
+                if(devices.Item(i,out device)<0)continue;
+                used.Add(device);
+                var iid=typeof(ISessionManager).GUID;
+                if(device.Activate(ref iid,23,IntPtr.Zero,out made)<0)continue;
+                used.Add(made);
+                if(((ISessionManager)made).GetSessionEnumerator(out sessions)<0)continue;
+                used.Add(sessions);
+                if(sessions.GetCount(out n)<0)continue;
+                for(int j=0;j<n;j++){
+                    object one; int state, pid;
+                    if(sessions.GetSession(j,out one)<0)continue;
+                    used.Add(one);
+                    var session=one as ISession;
+                    if(session!=null && session.GetState(out state)>=0 && state==1 && session.GetProcessId(out pid)>=0)found.Add(pid);
+                }
+            }
+        } finally {foreach(var o in used)if(o!=null)Marshal.ReleaseComObject(o);}
+        return found;
+    }
+}

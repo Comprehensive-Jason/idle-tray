@@ -2,7 +2,7 @@
 
 # Idle Tray
 
-One tray icon for Windows 11 that stops four desktop apps from holding RAM (and, for two of them, using CPU) while you aren't looking at them. Each can be switched on or off by itself.
+One tray icon for Windows 11 that stops desktop apps from holding RAM (and, for two of them, using CPU) while you aren't looking at them. It knows four apps already, you can add others, and each can be switched on or off by itself.
 
 | App | What it does | When |
 |---|---|---|
@@ -10,12 +10,14 @@ One tray icon for Windows 11 that stops four desktop apps from holding RAM (and,
 | ClickUp | Trims its RAM, never pauses it | 10 seconds after it leaves the screen, then at most every 2 minutes |
 | Todoist | Trims its RAM, never pauses it | Same as ClickUp |
 | Google Drive | Pauses its window and trims its RAM; syncing carries on | After 30 seconds hidden |
+| Apps you add | Trims their RAM, never pauses them | Same as ClickUp |
 
 > Unofficial, and not affiliated with any of these companies. The proper fixes belong in the apps themselves.
 
 ## Use
 
 - **Left-click the tray icon** for the panel: a switch and a live status for each app, and a menu for whose status the tray icon shows (Superwhisper's at first).
+- **Add an app** in the panel lists your running programs that have a window and use at least 50 MB, largest first. Pick one to trim it like ClickUp. The same menu removes it again. Up to 6 can be added.
 - **Right-click** to pause Superwhisper now, to start Idle Tray at sign-in, to open the log, or to exit. Exiting wakes everything.
 - **Icon colors:** green = awake, amber = waiting, blue with pause bars = paused or trimmed, gray = off or not running, red = a problem (point at the icon to read it).
 - Running `IdleTray.exe` again opens the panel; `IdleTray.exe --quit` exits.
@@ -26,12 +28,17 @@ If one of the apps misbehaves, turn off its switch first. That undoes everything
 
 ClickUp and Todoist count as off the screen when no window of theirs can be seen: closed to the tray, minimized, on another virtual desktop, or completely covered by other windows. The window you are working in always counts as on screen, and see-through overlays don't count as cover.
 
-A trim also needs the app to hold more than 150 MB, use less than 10% of one CPU core, and not be using the microphone.
+A trim also needs the app to hold more than 150 MB, use less than 10% of one CPU core, and not be playing or recording sound.
+
+Some programs are never trimmed or offered: security software, anti-cheat, games and their launchers, mouse and keyboard tools, Windows itself, and anything running as administrator.
+
+**Not everything is worth adding.** An app you open many times an hour spends time reading its memory back. A browser is better served by its own setting for unloading tabs.
 
 ## What trimming does and doesn't do
 
 - **It moves idle memory out of RAM; it doesn't make the app use less memory overall.** "Commit size" in Task Manager stays the same. Only quitting the app frees that.
 - **The app's figure drops more than your free RAM rises,** because Windows keeps part of what was trimmed in RAM in compressed form. In one measurement Todoist fell from 541 MB to 26 MB, while available RAM rose by about 375 MB.
+- **"Saving about…" in the panel subtracts that compressed part.** It is an estimate: what the apps would hold if left alone, minus what they hold now, minus the share Windows was seen to keep compressed after recent trims.
 - **It grows back,** so the check repeats. That Todoist was at 45 MB after 2 minutes and 66 MB after 8.
 - **With plenty of free RAM you don't need this.** Windows does the same by itself once RAM runs low, just later.
 
@@ -45,7 +52,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 Then run `dist\IdleTray.exe`. It needs no administrator rights and makes no network connections. Settings are in `HKCU\Software\IdleTray`, and the log is `%LOCALAPPDATA%\IdleTray\activity.log`.
 
-`dist\Checks.exe` runs the tests. `--windows` tests the on-screen detection with real windows for 6 seconds, `--status` prints one reading of ClickUp and Todoist, and `--shot file.png` draws the panel to a picture.
+`dist\Checks.exe` runs the tests. `--windows` tests the on-screen detection with real windows for 6 seconds, `--status` prints one reading of ClickUp and Todoist, `--found` prints what "Add an app" would offer and what is playing sound, and `--shot file.png` draws the panel to a picture.
 
 ## How it stays safe
 
@@ -62,16 +69,22 @@ Pausing relies on undocumented Windows calls (`NtCreateProcessStateChange` and `
 - `Program.cs`: tray icon, menu, start and stop
 - `Panel.cs`, `Icons.cs`: the panel and the pictures
 - `Module.cs`: what every module shares (its thread, status, settings, log, process list)
+- `Memory.cs`: measuring apps, and the saving; `Audio.cs`: which apps are playing sound; `NeverTouch.cs`: the programs left alone
 - `TrimModule.cs`: trimming an app that is off screen, with the rule and its limits at the top; `ScreenView.cs` decides what is on screen
 - `Apps/`: one entry per app
   - `ClickUp.cs`, `Todoist.cs`: a few lines each, using `TrimModule`
+  - `AddedApp.cs`: the apps added in the panel, and finding the ones to offer
   - `GoogleDrive.cs`: finding, pausing, and waking its window
   - `Superwhisper/`: `WhisperModule.cs`, with `Target.cs` (finding and pausing it), `Cycle.cs` (when a dictation is finished), and `Hotkeys.cs` (its shortcuts)
 - `Checks.cs`: tests
 - `logo/make.py`: draws the logo and the icon
 
-## Adding an app
+## Adding an app in code
 
-Try trimming first: copy `Apps/Todoist.cs`, change the names and the exe, give it its own mutex name, and add it to the list in `Program.cs`. It suits apps that are slow to quit and reopen but do little while hidden.
+Use **Add an app** in the panel for trimming; no code is needed.
 
 Pausing saves CPU as well, but a paused app can't notify you, answer a shortcut, or sync, and may hang when something opens its window. It needs its own module that knows exactly when to wake the app.
+
+## Thanks
+
+The sound check, much of the never-touch list, and the way savings are estimated come from [RamPilot](https://github.com/ilkerprdal/RamPilot), which lowers memory gradually instead. See `THIRD-PARTY-NOTICES.md`.

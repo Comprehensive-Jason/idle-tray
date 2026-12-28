@@ -25,6 +25,8 @@ internal sealed class WhisperModule : Module {
     readonly Cycle cycle=new Cycle();
     readonly long[] modHookDown=new long[11];
     readonly KeyProc key;
+    readonly Baseline baseline=new Baseline();
+    int sinceMeasured;
     Control dispatcher;
     Timer reload;
     Target target;
@@ -40,7 +42,7 @@ internal sealed class WhisperModule : Module {
     volatile bool stopping, pauseAsked;
     volatile bool trimWhenPaused=Settings.Read(Settings.TrimWhenPaused,true);
 
-    public WhisperModule():base("Whisper","Superwhisper"){key=OnKey;}
+    public WhisperModule():base("Whisper","Superwhisper","Superwhisper.exe"){key=OnKey;}
     public bool TrimWhenPaused {get{return trimWhenPaused;}}
     public bool SetTrimWhenPaused(bool on){trimWhenPaused=on; return Settings.Write(Settings.TrimWhenPaused,on);}
     public void PauseNow(){pauseAsked=true;}
@@ -203,7 +205,18 @@ internal sealed class WhisperModule : Module {
     }
     void Pause(){
         target.View.Pause();
-        if(trimWhenPaused)target.View.Trim();
+        if(!trimWhenPaused)return;
+        long inRam,commit;
+        target.View.Measure(out inRam,out commit);
+        if(target.View.Trim()){baseline.Begin(inRam,commit); sinceMeasured=0;}
+    }
+    // Every 5 seconds is enough for a figure in the panel.
+    void Measure(){
+        if(target==null || !target.View.Paused){baseline.End(); Saved=0; return;}
+        if(!baseline.Active || ++sinceMeasured%10!=1)return;
+        long inRam,commit;
+        target.View.Measure(out inRam,out commit);
+        Saved=baseline.Saved(inRam,commit);
     }
 
     void Step(){
@@ -274,7 +287,7 @@ internal sealed class WhisperModule : Module {
         using(var timer=new Timer{Interval=500}){
             timer.Tick+=delegate {
                 timer.Stop(); // Finding Superwhisper can pump messages, so keep ticks from nesting.
-                try {if(!stopping)Step();}
+                try {if(!stopping){Step(); Measure();}}
                 catch(Exception e){
                     Log.Write(Name,"problem: "+e.Message);
                     Detach("started over after a problem");

@@ -61,7 +61,7 @@ internal sealed class Switch : CheckBox {
     }
 }
 
-// The menu button that picks whose status the tray icon shows.
+// A button that opens a menu.
 internal sealed class Picker : Button {
     readonly Theme theme; readonly float s; bool over;
     public Picker(Theme theme,float s){
@@ -113,6 +113,7 @@ internal sealed class Panel : Form {
     [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point p,uint flags);
     [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor,int type,out uint x,out uint y);
     readonly IList<Module> modules;
+    public readonly Point At; // Where the mouse was, so the panel can be opened again in the same place.
     readonly Theme theme;
     readonly float s;
     readonly Font title, name, small;
@@ -121,9 +122,9 @@ internal sealed class Panel : Form {
     readonly int top, row, pad;
     ContextMenuStrip menu;
     string shown="";
-    public Panel(IList<Module> modules,Func<Module> chosen,Action<Module> choose,Action<string> warn,Theme theme){
+    public Panel(IList<Module> modules,Func<Module> chosen,Action<Module> choose,Action<string> warn,Action<Candidate> add,Action<AddedApp> remove,Theme theme,Point at){
         this.modules=modules; this.theme=theme;
-        var at=Cursor.Position;
+        At=at;
         uint dx,dy;
         s=GetDpiForMonitor(MonitorFromPoint(at,2),0,out dx,out dy)==0 ? dx/96f : 1f;
         string family="Segoe UI Variable Text";
@@ -131,7 +132,7 @@ internal sealed class Panel : Form {
         title=new Font(family,15*s,FontStyle.Bold,GraphicsUnit.Pixel);
         name=new Font(family,14*s,FontStyle.Regular,GraphicsUnit.Pixel);
         small=new Font(family,12*s,FontStyle.Regular,GraphicsUnit.Pixel);
-        pad=S(20); top=S(52); row=S(60);
+        pad=S(20); top=S(64); row=S(60);
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.Manual;
@@ -150,8 +151,7 @@ internal sealed class Panel : Form {
         picker.AccessibleName="Tray icon shows "+picker.Text;
         picker.Location=new Point(Width-pad-picker.Width,Height-S(49));
         picker.Click+=delegate {
-            if(menu!=null)menu.Dispose();
-            menu=new ContextMenuStrip{Font=small};
+            NewMenu();
             foreach(var m in modules){
                 var pick=m;
                 var item=new ToolStripMenuItem(m.Name){Checked=m==chosen()};
@@ -162,15 +162,58 @@ internal sealed class Panel : Form {
             menu.Show(picker,new Point(0,-S(4)),ToolStripDropDownDirection.AboveRight);
         };
         Controls.Add(picker);
+        var adder=new Picker(theme,s){Font=small,Text="Add an app",AccessibleName="Add or remove an app",Size=new Size(S(112),S(32)),TabIndex=modules.Count+1};
+        adder.Location=new Point(Width-pad-adder.Width,S(16));
+        adder.Click+=delegate {
+            NewMenu();
+            FillAdder(add,remove);
+            MenuColors.Apply(menu,theme);
+            menu.Show(adder,new Point(adder.Width,adder.Height+S(4)),ToolStripDropDownDirection.BelowLeft);
+        };
+        Controls.Add(adder);
         var area=Screen.FromPoint(at).WorkingArea;
         int x=Math.Max(area.Left+S(12),Math.Min(at.X-Width/2,area.Right-Width-S(12)));
         Location=new Point(x,area.Bottom-Height-S(12));
         refresh.Tick+=delegate {Changed();};
         refresh.Start();
     }
+    void NewMenu(){
+        if(menu!=null)menu.Dispose();
+        menu=new ContextMenuStrip{Font=small,ImageScalingSize=new Size(S(16),S(16))};
+    }
+    void FillAdder(Action<Candidate> add,Action<AddedApp> remove){
+        var added=new List<AddedApp>();
+        var taken=new List<string>();
+        foreach(var m in modules){taken.Add(m.Exe); var a=m as AddedApp; if(a!=null)added.Add(a);}
+        if(added.Count>=AddedApp.Most)menu.Items.Add(new ToolStripMenuItem("Remove one to add another"){Enabled=false});
+        else {
+            var found=Candidate.Find(taken);
+            if(found.Count==0)menu.Items.Add(new ToolStripMenuItem("No other large apps are running"){Enabled=false});
+            foreach(var c in found){
+                var pick=c;
+                var item=new ToolStripMenuItem(c.Name.Replace("&","&&"),Icons.ForApp(c.Path,S(16))){ShortcutKeyDisplayString=(c.Bytes>>20)+" MB"};
+                item.Click+=delegate {add(pick);};
+                menu.Items.Add(item);
+            }
+        }
+        if(added.Count>0)menu.Items.Add(new ToolStripSeparator());
+        foreach(var a in added){
+            var pick=a;
+            var item=new ToolStripMenuItem("Remove "+a.Name.Replace("&","&&"));
+            item.Click+=delegate {remove(pick);};
+            menu.Items.Add(item);
+        }
+    }
+    string Savings(){
+        long saved=0;
+        foreach(var m in modules)saved+=m.Saved;
+        long mb=Compressed.Shared.Net(saved)>>20;
+        if(mb<10)return "Nothing to save right now";
+        return "Saving about "+(mb<1000 ? (mb/10*10)+" MB" : (mb/1024.0).ToString("0.0")+" GB")+" of RAM";
+    }
     int S(int v){return (int)Math.Round(v*s);}
     void Changed(){
-        string now="";
+        string now=Savings();
         foreach(var m in modules)now+=m.Status.Text+"|"+m.Status.Light+"|"+m.AppPath+"\n";
         if(now==shown)return;
         shown=now;
@@ -190,8 +233,9 @@ internal sealed class Panel : Form {
         g.InterpolationMode=InterpolationMode.HighQualityBicubic;
         const TextFormatFlags one=TextFormatFlags.Left|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.VerticalCenter;
         var logo=Icons.ForApp(Application.ExecutablePath,S(24));
-        if(logo!=null)g.DrawImage(logo,pad+S(2),S(16),S(24),S(24)); // Centered above the apps' icons.
-        TextRenderer.DrawText(g,"Idle Tray",title,new Rectangle(pad+S(42),S(14),Width-2*pad-S(42),S(28)),theme.Text,one);
+        if(logo!=null)g.DrawImage(logo,pad+S(2),S(20),S(24),S(24)); // Centered above the apps' icons.
+        TextRenderer.DrawText(g,"Idle Tray",title,new Rectangle(pad+S(42),S(11),S(170),S(24)),theme.Text,one);
+        TextRenderer.DrawText(g,Savings(),small,new Rectangle(pad+S(42),S(34),Width-2*pad-S(42)-S(118),S(18)),theme.Dim,one);
         int icon=S(28), left=pad+icon+S(14), right=switches[0].Left-S(10);
         for(int i=0;i<modules.Count;i++){
             var m=modules[i];

@@ -25,6 +25,8 @@ internal static class ScreenView {
     }
     const double Sliver=0.03; // A window with less than this share showing (an edge, a rounded corner) counts as covered.
 
+    const int Speck=20; // Some apps keep a tiny helper window open all the time.
+
     public static bool Shows(ICollection<int> pids){
         var panes=new List<Pane>();
         IntPtr active=GetForegroundWindow();
@@ -53,7 +55,7 @@ internal static class ScreenView {
         var cover=new List<Rectangle>();
         foreach(var p in frontToBack){
             if(p.Area.Width<=0 || p.Area.Height<=0)continue;
-            if(p.Ours){
+            if(p.Ours && (p.Area.Width>Speck || p.Area.Height>Speck)){
                 if(p.Active)return true;
                 var left=new List<Rectangle>();
                 foreach(var s in screens){var part=Rectangle.Intersect(s,p.Area); if(part.Width>0 && part.Height>0)left.Add(part);}

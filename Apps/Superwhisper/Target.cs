@@ -25,6 +25,7 @@ internal sealed class Renderer : IDisposable {
         rc=NtChangeProcessState(s,handle,0,IntPtr.Zero,UIntPtr.Zero,0);
         if(rc!=0){CloseHandle(s); state=IntPtr.Zero; throw new InvalidOperationException("Pause failed "+rc);}
     }
+    public void Measure(out long inRam,out long commit){inRam=commit=0; Memory.Add(handle,ref inRam,ref commit);}
     public bool Trim() {
         if(Exited) return false;
         return K32EmptyWorkingSet(handle);

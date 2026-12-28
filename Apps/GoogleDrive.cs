@@ -28,12 +28,13 @@ internal sealed class DriveModule : Module {
     readonly List<SafeFileHandle> leases=new List<SafeFileHandle>();
     readonly List<Process> views=new List<Process>();
     readonly Stopwatch idle=Stopwatch.StartNew();
+    readonly Baseline baseline=new Baseline();
     readonly Claim claim=new Claim(@"Local\DriveIdle-Jason");
     IntPtr shown, focused;
     Process host;
     string lastSkip;
     volatile bool stopping;
-    public DriveModule():base("Drive","Google Drive"){callback=Shown;}
+    public DriveModule():base("Drive","Google Drive","GoogleDriveFS.exe"){callback=Shown;}
 
     void Wake(string why){
         idle.Restart();
@@ -41,6 +42,7 @@ internal sealed class DriveModule : Module {
         // Closing the state objects wakes the processes. Windows also closes them if this program dies.
         foreach(var lease in leases)lease.Dispose();
         leases.Clear();
+        baseline.End(); Saved=0;
         Log.Write(Name,"awake "+why);
     }
     void Reset(string why){Wake(why); Forget();}
@@ -114,7 +116,13 @@ internal sealed class DriveModule : Module {
         EnumWindows((w,data)=>!(found=match(w)),IntPtr.Zero);
         return found;
     }
+    void Measure(out long inRam,out long commit){
+        inRam=commit=0;
+        foreach(var p in views)Memory.Add(p.Handle,ref inRam,ref commit);
+    }
     void Pause(){
+        long inRam,commit;
+        Measure(out inRam,out commit);
         foreach(var p in views){
             SafeFileHandle s;
             if(NtCreateProcessStateChange(out s,1,IntPtr.Zero,p.Handle,0)!=0)throw new InvalidOperationException("State unavailable");
@@ -122,6 +130,7 @@ internal sealed class DriveModule : Module {
             if(NtChangeProcessState(s,p.Handle,0,IntPtr.Zero,UIntPtr.Zero,0)!=0)throw new InvalidOperationException("Pause failed");
         }
         foreach(var p in views)if(!EmptyWorkingSet(p.Handle))throw new InvalidOperationException("Trim failed");
+        baseline.Begin(inRam,commit);
         Log.Write(Name,"paused "+views.Count+" Drive WebViews, host "+host.Id);
         lastSkip=null;
     }
@@ -151,6 +160,11 @@ internal sealed class DriveModule : Module {
             // messages then, so a ping with SendMessageTimeout can't tell.)
             else if(AnyWindow(w=>IsHost(w) && IsHungAppWindow(w)))Wake("stuck");
             else if(AnyWindow(w=>IsWindowVisible(w) && Relevant(w)))Wake("visible");
+            else {
+                long inRam,commit;
+                Measure(out inRam,out commit);
+                Saved=baseline.Saved(inRam,commit);
+            }
         } else if(idle.Elapsed.TotalSeconds>=HiddenSeconds){
             Discover();
             if(host==null)idle.Restart();
