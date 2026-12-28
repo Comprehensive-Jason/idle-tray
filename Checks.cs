@@ -236,19 +236,23 @@ internal class Checks {
             new Fake("c","Todoist",Light.Problem,"Can't read it: Access is denied, and so on until the text runs out",local+@"\Programs\todoist\Todoist.exe"),
             new Fake("d","Google Drive",Light.Absent,"Not running",null)};
         Settings.Key=@"HKEY_CURRENT_USER\Software\IdleTrayShot";
-        using(var all=new Bitmap(1100,580))
+        using(var all=new Bitmap(1100,760))
         using(var g=Graphics.FromImage(all)){
             g.Clear(Color.Gray);
-            for(int i=0;i<2;i++)using(var p=new Panel(list,()=>list[0],m=>{},w=>{},c=>{},a=>{},new Theme(i==0),Cursor.Position)){
+            var many=new List<Module>(list);
+            for(int i=1;i<=6;i++)many.Add(new Fake("m"+i,"Another program "+i,Light.Awake,"On screen, 300 MB",null));
+            // The usual few apps, then more than fit.
+            for(int i=0;i<2;i++)using(var p=new Panel(i==0?list:many,()=>list[1],m=>{},w=>{},c=>{},a=>{},new Theme(i==0),Cursor.Position,new Rectangle(0,0,1920,1020))){
                 p.Location=new Point(-9000,-9000); p.Show(); // Off every screen, so the switches exist to be drawn.
-                ((Switch)p.Controls[3]).Checked=false;
+                ((Switch)p.List.Controls[3].Controls[0]).Checked=false;
+                if(i==1)p.ShowLast();
                 using(var b=new Bitmap(p.Width,p.Height)){p.DrawToBitmap(b,new Rectangle(Point.Empty,p.Size)); g.DrawImage(b,20+i*(p.Width+20),10,p.Width,p.Height);}
             }
             int x=20; // Tray badges: each app in each state, on a dark and a light taskbar.
-            g.FillRectangle(Brushes.Black,0,490,1100,45); g.FillRectangle(Brushes.WhiteSmoke,0,535,1100,45);
+            g.FillRectangle(Brushes.Black,0,670,1100,45); g.FillRectangle(Brushes.WhiteSmoke,0,715,1100,45);
             foreach(Light light in Enum.GetValues(typeof(Light)))foreach(var m in list){
                 IntPtr h; var icon=Icons.Badge(new Fake(m.Id,m.Name,light,"",m.AppPath),out h);
-                g.DrawIcon(icon,x,496); g.DrawIcon(icon,x,541); Icons.Release(icon,h); x+=40;
+                g.DrawIcon(icon,x,676); g.DrawIcon(icon,x,721); Icons.Release(icon,h); x+=40;
             }
             all.Save(file);
         }

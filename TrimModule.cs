@@ -90,11 +90,11 @@ internal sealed class App {
     }
     public bool Listening(){return Path!=null && Microphone.Busy(Microphone.KeyFor(Path));}
     public void Trim(){Each(Processes.WithWebViews(exe),QueryLimited|SetQuota,h=>Need(K32EmptyWorkingSet(h)));}
-    // For choosing apps: its memory in RAM, or an exception if Windows wouldn't let it be trimmed.
-    public long Size(){
-        long bytes=0, commit=0;
-        Each(Processes.WithWebViews(exe),QueryLimited|SetQuota,h=>Memory.Add(h,ref bytes,ref commit));
-        return bytes;
+    // For choosing apps: its memory, or an exception if Windows wouldn't let it be trimmed.
+    public void Size(out long bytes,out long commit){
+        long b=0, c=0;
+        Each(Processes.WithWebViews(exe),QueryLimited|SetQuota,h=>Memory.Add(h,ref b,ref c));
+        bytes=b; commit=c;
     }
 }
 

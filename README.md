@@ -16,8 +16,8 @@ One tray icon for Windows 11 that stops desktop apps from holding RAM (and, for 
 
 ## Use
 
-- **Left-click the tray icon** for the panel: a switch and a live status for each app, and a menu for whose status the tray icon shows (Superwhisper's at first).
-- **Add an app** in the panel lists your running programs that have a window and use at least 50 MB, largest first. Pick one to trim it like ClickUp. The same menu removes it again. Up to 6 can be added.
+- **Left-click the tray icon** for the panel: a switch and a live status for each app. Click an app's row to show its status in the tray icon (Superwhisper's at first).
+- **Add an app** in the panel lists your running programs that have a window and more than 150 MB of memory, with the ones using the most RAM first. Pick one to trim it like ClickUp. The same menu removes it again. A long list scrolls.
 - **Right-click** to pause Superwhisper now, to start Idle Tray at sign-in, to open the log, or to exit. Exiting wakes everything.
 - **Icon colors:** green = awake, amber = waiting, blue with pause bars = paused or trimmed, gray = off or not running, red = a problem (point at the icon to read it).
 - Running `IdleTray.exe` again opens the panel; `IdleTray.exe --quit` exits.

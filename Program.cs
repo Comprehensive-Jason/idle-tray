@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
 // The tray icon, its menu, and starting and stopping the modules.
 internal sealed class Program : ApplicationContext {
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
     readonly List<Module> modules;
     readonly WhisperModule whisper;
     readonly NotifyIcon tray=new NotifyIcon();
@@ -48,13 +50,14 @@ internal sealed class Program : ApplicationContext {
     void Warn(string what){tray.ShowBalloonTip(5000,"Idle Tray","Could not save the setting for "+what+". It applies until Idle Tray exits.",ToolTipIcon.Warning);}
     // Clicking the icon while the panel is open closes the panel first (it lost focus), so don't open it straight away again.
     void Toggle(){if(panel==null && unchecked(Environment.TickCount-closedAt)>300)Open();}
-    void Open(){Open(Cursor.Position);}
-    void Open(Point at){
+    void Open(){Open(Cursor.Position,false);}
+    void Open(Point at,bool last){
         if(panel!=null){panel.Activate(); return;}
-        var made=panel=new Panel(modules,()=>chosen,Choose,Warn,Add,Remove,new Theme(),at);
+        var made=panel=new Panel(modules,()=>chosen,Choose,Warn,Add,Remove,new Theme(),at,Screen.FromPoint(at).WorkingArea);
         panel.FormClosed+=delegate {if(panel==made)panel=null; closedAt=Environment.TickCount;};
         panel.Show();
         panel.Activate();
+        if(last)panel.ShowLast();
     }
     List<string> Taken(){return modules.ConvertAll(m=>m.Exe);}
     void Add(Candidate c){
@@ -63,16 +66,16 @@ internal sealed class Program : ApplicationContext {
         modules.Add(app);
         if(!app.Enabled)app.SetEnabled(true); // Left off when it was removed earlier.
         app.Start();
-        ListChanged("added "+c.Name);
+        ListChanged("added "+c.Name,true);
     }
     void Remove(AddedApp app){
         app.RequestStop();
         app.Join(4000);
         modules.Remove(app);
         if(chosen==app)Choose(whisper);
-        ListChanged("removed "+app.Name);
+        ListChanged("removed "+app.Name,false);
     }
-    void ListChanged(string what){
+    void ListChanged(string what,bool added){
         Log.Write("Idle Tray",what);
         if(!AddedApp.Save(modules))Warn("the added apps");
         // Open a new panel with the right rows, once the menu that led here has closed.
@@ -80,7 +83,7 @@ internal sealed class Program : ApplicationContext {
         if(old!=null)SynchronizationContext.Current.Post(delegate {
             var at=old.At;
             old.Close();
-            Open(at);
+            Open(at,added);
         },null);
     }
     void Choose(Module m){chosen=m; if(!Settings.Write(Settings.TrayModule,m.Id))Warn("the tray icon"); Refresh();}
@@ -141,7 +144,10 @@ internal sealed class Program : ApplicationContext {
         using(var single=new Mutex(true,@"Local\IdleTray",out first)){
             bool quitting=args.Length==1 && args[0]=="--quit";
             if(args.Length>0 && !quitting)return 2;
-            if(!first){(quitting?quit:show).Set(); return 0;}
+            if(!first){
+                AllowSetForegroundWindow(-1); // Lets the running copy's panel take the focus, so that a click elsewhere closes it.
+                (quitting?quit:show).Set(); return 0;
+            }
             if(quitting)return 0;
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();

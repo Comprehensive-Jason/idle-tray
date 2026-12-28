@@ -36,14 +36,16 @@ internal sealed class Theme {
 // A check box drawn as a Windows 11 switch, so the keyboard and screen readers work as usual.
 internal sealed class Switch : CheckBox {
     readonly Theme theme; readonly float s;
+    public Color Behind; // The color of the row under it.
     public Switch(Theme theme,float s){
+        Behind=theme.Back;
         this.theme=theme; this.s=s;
         SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
         AutoSize=false; Size=new Size((int)(46*s),(int)(26*s)); Cursor=Cursors.Hand;
     }
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;
-        g.Clear(theme.Back);
+        g.Clear(Behind);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         float w=40*s, h=20*s, x=(Width-w)/2, y=(Height-h)/2, k=(Checked?12:10)*s;
         using(var pill=Pill(x,y,w,h)){
@@ -74,15 +76,80 @@ internal sealed class Picker : Button {
         var g=e.Graphics;
         g.Clear(theme.Back);
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        float r=8*s, w=Width-1, h=Height-1;
-        using(var p=new GraphicsPath()){
-            p.AddArc(0,0,r,r,180,90); p.AddArc(w-r,0,r,r,270,90); p.AddArc(w-r,h-r,r,r,0,90); p.AddArc(0,h-r,r,r,90,90); p.CloseFigure();
+        using(var p=Card(0,0,Width-1,Height-1,8*s)){
             using(var b=new SolidBrush(over?theme.Hover:theme.Card))g.FillPath(b,p);
             using(var pen=new Pen(Focused && ShowFocusCues?theme.Text:theme.Line,s))g.DrawPath(pen,p);
         }
         TextRenderer.DrawText(g,Text,Font,new Rectangle((int)(10*s),0,Width-(int)(32*s),Height),theme.Text,TextFormatFlags.VerticalCenter|TextFormatFlags.Left|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
         float cx=Width-16*s, cy=Height/2f;
         using(var pen=new Pen(theme.Dim,1.4f*s))g.DrawLines(pen,new PointF[]{new PointF(cx-4*s,cy-2*s),new PointF(cx,cy+2*s),new PointF(cx+4*s,cy-2*s)});
+    }
+    public static GraphicsPath Card(float x,float y,float w,float h,float r){
+        var p=new GraphicsPath();
+        p.AddArc(x,y,r,r,180,90); p.AddArc(x+w-r,y,r,r,270,90); p.AddArc(x+w-r,y+h-r,r,r,0,90); p.AddArc(x,y+h-r,r,r,90,90); p.CloseFigure();
+        return p;
+    }
+}
+
+// One app: its icon, name, and status. Clicking it puts that app in the tray icon, so it is a radio button drawn as a row.
+internal sealed class Row : RadioButton {
+    readonly Module module; readonly Theme theme; readonly float s; readonly Font small; readonly Switch onOff;
+    bool over; string shown;
+    public Row(Module module,Theme theme,float s,Font name,Font small,Switch onOff){
+        this.module=module; this.theme=theme; this.s=s; this.small=small; this.onOff=onOff;
+        Font=name; AutoSize=false; Cursor=Cursors.Hand; AccessibleName="Show "+module.Name+" in the tray icon"; Controls.Add(onOff);
+        SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
+    }
+    int S(int v){return (int)Math.Round(v*s);}
+    // Only draws again when something it shows is different.
+    public void Changed(){
+        var status=module.Status;
+        string now=status.Text+"|"+status.Light+"|"+module.AppPath;
+        if(now!=shown){shown=now; Invalidate();}
+    }
+    protected override void OnMouseEnter(EventArgs e){over=true; Invalidate(); base.OnMouseEnter(e);}
+    protected override void OnMouseLeave(EventArgs e){over=false; Invalidate(); base.OnMouseLeave(e);}
+    protected override void OnCheckedChanged(EventArgs e){Invalidate(); base.OnCheckedChanged(e);}
+    protected override void OnPaint(PaintEventArgs e){
+        const TextFormatFlags one=TextFormatFlags.Left|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.VerticalCenter;
+        var g=e.Graphics;
+        g.Clear(theme.Back);
+        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        var back=over?theme.Hover:Checked?theme.Card:theme.Back;
+        if(onOff.Behind!=back){onOff.Behind=back; onOff.Invalidate();}
+        bool ring=Focused && ShowFocusCues;
+        using(var p=Picker.Card(S(8),S(2),Width-2*S(8),Height-2*S(2),8*s)){
+            using(var b=new SolidBrush(back))g.FillPath(b,p);
+            if(Checked || ring)using(var pen=new Pen(ring?theme.Text:theme.Line,s))g.DrawPath(pen,p);
+        }
+        int pad=S(20), icon=S(28), left=pad+icon+S(14), right=onOff.Left-S(10);
+        if(Checked)using(var b=new SolidBrush(theme.Accent))using(var bar=Picker.Card(S(9),Height/2-S(9),S(3),S(18),3*s))g.FillPath(b,bar);
+        var image=Icons.ForApp(module.AppPath,icon);
+        if(image!=null)g.DrawImage(image,pad,(Height-icon)/2,icon,icon);
+        else using(var b=new SolidBrush(theme.Line))g.FillEllipse(b,pad,(Height-icon)/2,icon,icon);
+        int end=right;
+        if(Checked || over){
+            string tag=Checked?"In tray icon":"Show in tray icon";
+            int wide=TextRenderer.MeasureText(g,tag,small,Size.Empty,TextFormatFlags.NoPadding|TextFormatFlags.SingleLine).Width+S(2);
+            TextRenderer.DrawText(g,tag,small,new Rectangle(right-wide,S(8),wide,S(22)),Checked?theme.Accent:theme.Dim,one);
+            end=right-wide-S(8);
+        }
+        TextRenderer.DrawText(g,module.Name,Font,new Rectangle(left,S(8),end-left,S(22)),theme.Text,one);
+        var status=module.Status;
+        using(var b=new SolidBrush(Icons.ColorOf(status.Light)))g.FillEllipse(b,left,S(37),S(8),S(8));
+        TextRenderer.DrawText(g,status.Text,small,new Rectangle(left+S(14),S(31),right-left-S(14),S(20)),theme.Dim,one);
+    }
+}
+
+// Holds the rows, and scrolls when there are more than fit.
+internal sealed class RowList : ScrollableControl {
+    [DllImport("uxtheme.dll",CharSet=CharSet.Unicode)] static extern int SetWindowTheme(IntPtr w,string app,string ids);
+    readonly bool dark;
+    public RowList(Theme theme){dark=theme.Dark; BackColor=theme.Back; DoubleBuffered=true;}
+    protected override void OnHandleCreated(EventArgs e){
+        base.OnHandleCreated(e);
+        SetWindowTheme(Handle,dark?"DarkMode_Explorer":"Explorer",null); // For the scroll bar.
     }
 }
 
@@ -117,12 +184,13 @@ internal sealed class Panel : Form {
     readonly Theme theme;
     readonly float s;
     readonly Font title, name, small;
-    readonly List<Switch> switches=new List<Switch>();
+    readonly List<Row> rows=new List<Row>();
+    public readonly RowList List;
     readonly Timer refresh=new Timer{Interval=500};
-    readonly int top, row, pad;
+    readonly int pad;
     ContextMenuStrip menu;
     string shown="";
-    public Panel(IList<Module> modules,Func<Module> chosen,Action<Module> choose,Action<string> warn,Action<Candidate> add,Action<AddedApp> remove,Theme theme,Point at){
+    public Panel(IList<Module> modules,Func<Module> chosen,Action<Module> choose,Action<string> warn,Action<Candidate> add,Action<AddedApp> remove,Theme theme,Point at,Rectangle area){
         this.modules=modules; this.theme=theme;
         At=at;
         uint dx,dy;
@@ -132,37 +200,32 @@ internal sealed class Panel : Form {
         title=new Font(family,15*s,FontStyle.Bold,GraphicsUnit.Pixel);
         name=new Font(family,14*s,FontStyle.Regular,GraphicsUnit.Pixel);
         small=new Font(family,12*s,FontStyle.Regular,GraphicsUnit.Pixel);
-        pad=S(20); top=S(64); row=S(60);
+        pad=S(20);
+        int top=S(64), row=S(60);
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.Manual;
         ShowInTaskbar=false; TopMost=true; KeyPreview=true; DoubleBuffered=true;
         BackColor=theme.Back; Text="Idle Tray";
-        ClientSize=new Size(S(380),top+row*modules.Count+S(66));
+        // At most about 60% of the screen's height. Half a row at the bottom shows that there is more to scroll to.
+        int most=Math.Max(2,(int)((area.Height*0.6-top-S(10))/row-0.5));
+        bool scrolls=modules.Count>most;
+        List=new RowList(theme){Location=new Point(0,top),Size=new Size(S(380),scrolls?most*row+row/2:row*modules.Count),TabIndex=1};
+        ClientSize=new Size(S(380),top+List.Height+S(10));
+        int wide=List.Width-(scrolls?SystemInformation.VerticalScrollBarWidth:0);
         for(int i=0;i<modules.Count;i++){
             var m=modules[i];
-            var sw=new Switch(theme,s){Checked=m.Enabled,AccessibleName=m.Name,TabIndex=i};
-            sw.Location=new Point(Width-pad-sw.Width+S(3),top+i*row+(row-sw.Height)/2);
+            var sw=new Switch(theme,s){Checked=m.Enabled,AccessibleName=m.Name+" on or off"};
+            sw.Location=new Point(wide-(scrolls?S(14):S(17))-sw.Width,(row-sw.Height)/2);
             sw.CheckedChanged+=delegate {if(!m.SetEnabled(sw.Checked))warn(m.Name);};
-            switches.Add(sw);
-            Controls.Add(sw);
+            var r=new Row(m,theme,s,name,small,sw){Checked=m==chosen(),Bounds=new Rectangle(0,i*row,wide,row),TabIndex=i};
+            r.CheckedChanged+=delegate {if(r.Checked)choose(m);};
+            List.Controls.Add(r);
+            rows.Add(r);
         }
-        var picker=new Picker(theme,s){Font=small,Text=chosen().Name,Size=new Size(S(150),S(32)),TabIndex=modules.Count};
-        picker.AccessibleName="Tray icon shows "+picker.Text;
-        picker.Location=new Point(Width-pad-picker.Width,Height-S(49));
-        picker.Click+=delegate {
-            NewMenu();
-            foreach(var m in modules){
-                var pick=m;
-                var item=new ToolStripMenuItem(m.Name){Checked=m==chosen()};
-                item.Click+=delegate {choose(pick); picker.Text=pick.Name; picker.AccessibleName="Tray icon shows "+pick.Name;};
-                menu.Items.Add(item);
-            }
-            MenuColors.Apply(menu,theme);
-            menu.Show(picker,new Point(0,-S(4)),ToolStripDropDownDirection.AboveRight);
-        };
-        Controls.Add(picker);
-        var adder=new Picker(theme,s){Font=small,Text="Add an app",AccessibleName="Add or remove an app",Size=new Size(S(112),S(32)),TabIndex=modules.Count+1};
+        List.AutoScroll=true;
+        Controls.Add(List);
+        var adder=new Picker(theme,s){Font=small,Text="Add an app",AccessibleName="Add or remove an app",Size=new Size(S(112),S(32)),TabIndex=0};
         adder.Location=new Point(Width-pad-adder.Width,S(16));
         adder.Click+=delegate {
             NewMenu();
@@ -171,7 +234,6 @@ internal sealed class Panel : Form {
             menu.Show(adder,new Point(adder.Width,adder.Height+S(4)),ToolStripDropDownDirection.BelowLeft);
         };
         Controls.Add(adder);
-        var area=Screen.FromPoint(at).WorkingArea;
         int x=Math.Max(area.Left+S(12),Math.Min(at.X-Width/2,area.Right-Width-S(12)));
         Location=new Point(x,area.Bottom-Height-S(12));
         refresh.Tick+=delegate {Changed();};
@@ -185,16 +247,13 @@ internal sealed class Panel : Form {
         var added=new List<AddedApp>();
         var taken=new List<string>();
         foreach(var m in modules){taken.Add(m.Exe); var a=m as AddedApp; if(a!=null)added.Add(a);}
-        if(added.Count>=AddedApp.Most)menu.Items.Add(new ToolStripMenuItem("Remove one to add another"){Enabled=false});
-        else {
-            var found=Candidate.Find(taken);
-            if(found.Count==0)menu.Items.Add(new ToolStripMenuItem("No other large apps are running"){Enabled=false});
-            foreach(var c in found){
-                var pick=c;
-                var item=new ToolStripMenuItem(c.Name.Replace("&","&&"),Icons.ForApp(c.Path,S(16))){ShortcutKeyDisplayString=(c.Bytes>>20)+" MB"};
-                item.Click+=delegate {add(pick);};
-                menu.Items.Add(item);
-            }
+        var found=Candidate.Find(taken);
+        if(found.Count==0)menu.Items.Add(new ToolStripMenuItem("No other large apps are running"){Enabled=false});
+        foreach(var c in found){
+            var pick=c;
+            var item=new ToolStripMenuItem(c.Name.Replace("&","&&"),Icons.ForApp(c.Path,S(16))){ShortcutKeyDisplayString=(c.Bytes>>20)+" MB"};
+            item.Click+=delegate {add(pick);};
+            menu.Items.Add(item);
         }
         if(added.Count>0)menu.Items.Add(new ToolStripSeparator());
         foreach(var a in added){
@@ -213,12 +272,14 @@ internal sealed class Panel : Form {
     }
     int S(int v){return (int)Math.Round(v*s);}
     void Changed(){
+        foreach(var r in rows)r.Changed();
         string now=Savings();
-        foreach(var m in modules)now+=m.Status.Text+"|"+m.Status.Light+"|"+m.AppPath+"\n";
         if(now==shown)return;
         shown=now;
         Invalidate();
     }
+    // Scrolls to the app added last.
+    public void ShowLast(){List.ScrollControlIntoView(rows[rows.Count-1]);}
     protected override CreateParams CreateParams {get{var p=base.CreateParams; p.ExStyle|=0x80; p.ClassStyle|=0x20000; return p;}} // Tool window with a shadow.
     protected override void OnHandleCreated(EventArgs e){
         base.OnHandleCreated(e);
@@ -236,22 +297,6 @@ internal sealed class Panel : Form {
         if(logo!=null)g.DrawImage(logo,pad+S(2),S(20),S(24),S(24)); // Centered above the apps' icons.
         TextRenderer.DrawText(g,"Idle Tray",title,new Rectangle(pad+S(42),S(11),S(170),S(24)),theme.Text,one);
         TextRenderer.DrawText(g,Savings(),small,new Rectangle(pad+S(42),S(34),Width-2*pad-S(42)-S(118),S(18)),theme.Dim,one);
-        int icon=S(28), left=pad+icon+S(14), right=switches[0].Left-S(10);
-        for(int i=0;i<modules.Count;i++){
-            var m=modules[i];
-            int y=top+i*row;
-            var image=Icons.ForApp(m.AppPath,icon);
-            g.SmoothingMode=SmoothingMode.AntiAlias;
-            if(image!=null)g.DrawImage(image,pad,y+(row-icon)/2,icon,icon);
-            else using(var b=new SolidBrush(theme.Line))g.FillEllipse(b,pad,y+(row-icon)/2,icon,icon);
-            TextRenderer.DrawText(g,m.Name,name,new Rectangle(left,y+S(8),right-left,S(22)),theme.Text,one);
-            var status=m.Status;
-            using(var b=new SolidBrush(Icons.ColorOf(status.Light)))g.FillEllipse(b,left,y+S(37),S(8),S(8));
-            TextRenderer.DrawText(g,status.Text,small,new Rectangle(left+S(14),y+S(31),right-left-S(14),S(20)),theme.Dim,one);
-        }
-        int line=Height-S(65);
-        using(var p=new Pen(theme.Line))g.DrawLine(p,0,line,Width,line);
-        TextRenderer.DrawText(g,"Tray icon shows",name,new Rectangle(pad,line,Width/2-pad,S(65)),theme.Text,one);
     }
     protected override void Dispose(bool disposing){
         if(disposing){refresh.Dispose(); if(menu!=null)menu.Dispose(); title.Dispose(); name.Dispose(); small.Dispose();}
