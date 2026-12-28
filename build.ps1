@@ -1,0 +1,14 @@
+# Builds with the C# compiler that ships with Windows; nothing to install.
+$ErrorActionPreference = 'Stop'
+$compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$out = Join-Path $PSScriptRoot 'dist'
+[void][IO.Directory]::CreateDirectory($out)
+$shared = 'Module', 'Superwhisper', 'Cycle', 'Hotkeys', 'WhisperModule', 'DriveModule', 'ScreenView', 'TrimModule', 'Icons', 'Panel' | ForEach-Object { "$PSScriptRoot\$_.cs" }
+$flags = '/nologo', '/warnaserror', '/optimize+', '/platform:x64', "/win32manifest:$PSScriptRoot\app.manifest"
+$flags += 'Management', 'Web.Extensions', 'Windows.Forms', 'Drawing' | ForEach-Object { "/r:System.$_.dll" }
+& $compiler @flags "/out:$out\Checks.exe" @shared "$PSScriptRoot\Checks.cs"
+if ($LASTEXITCODE) { throw 'Compiling the checks failed' }
+& "$out\Checks.exe"
+if ($LASTEXITCODE) { throw 'Checks failed' }
+& $compiler @flags /target:winexe "/win32icon:$PSScriptRoot\IdleTray.ico" "/out:$out\IdleTray.exe" @shared "$PSScriptRoot\Program.cs"
+if ($LASTEXITCODE) { throw 'Build failed' }
