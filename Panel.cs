@@ -200,20 +200,20 @@ internal sealed class Panel : Form {
         title=new Font(family,15*s,FontStyle.Bold,GraphicsUnit.Pixel);
         name=new Font(family,14*s,FontStyle.Regular,GraphicsUnit.Pixel);
         small=new Font(family,12*s,FontStyle.Regular,GraphicsUnit.Pixel);
-        int top=S(64), row=S(60);
+        int top=S(68), row=S(60), below=S(6); // With the 2 inside each row, 8 above and below, as at the sides.
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
         StartPosition=FormStartPosition.Manual;
         ShowInTaskbar=false; TopMost=true; KeyPreview=true; DoubleBuffered=true;
         BackColor=theme.Back; Text="Idle Tray";
         // At most about 60% of the screen's height. Half a row at the bottom shows that there is more to scroll to.
-        int most=Math.Max(2,(int)((area.Height*0.6-top-S(10))/row-0.5));
+        int most=Math.Max(2,(int)((area.Height*0.6-top-below)/row-0.5));
         bool scrolls=modules.Count>most;
         int firstAdded=0, gap=S(13);
         while(firstAdded<modules.Count && !(modules[firstAdded] is AddedApp))firstAdded++;
         bool split=firstAdded>0 && firstAdded<modules.Count; // A line between the built-in apps and the added ones.
         List=new RowList(theme){Location=new Point(0,top),Size=new Size(S(380),scrolls?most*row+row/2:row*modules.Count+(split?gap:0)),TabIndex=2};
-        ClientSize=new Size(S(380),top+List.Height+S(10));
+        ClientSize=new Size(S(380),top+List.Height+below);
         int wide=List.Width-(scrolls?SystemInformation.VerticalScrollBarWidth:0);
         rowMenu.Font=small;
         rowMenu.Opening+=(o,e)=>{
@@ -243,7 +243,7 @@ internal sealed class Panel : Form {
         List.AutoScroll=true;
         Controls.Add(List);
         var adder=new Picker(theme,s){Font=small,Text="Add an app",AccessibleName="Add an app",Size=new Size(S(104),S(32)),TabIndex=0};
-        adder.Location=new Point(Width-S(17)-adder.Width,S(16));
+        adder.Location=new Point(Width-S(20)-adder.Width,S(20));
         adder.Click+=delegate {
             NewMenu();
             FillAdder(add);
@@ -254,7 +254,7 @@ internal sealed class Panel : Form {
         // Not in the list, so it stays in view, and so the two sides have to untick each other. The button sits on top of it
         // instead of inside it: it gets the focus when the panel opens, and a radio button ticks itself when something inside it does.
         overview.Update();
-        header=new Row(overview,theme,s,title,small,adder){Checked=chosen()==overview,Bounds=new Rectangle(0,S(2),Width,row),TabIndex=1};
+        header=new Row(overview,theme,s,title,small,adder){Checked=chosen()==overview,Bounds=new Rectangle(0,S(6),Width,row),TabIndex=1};
         header.CheckedChanged+=delegate {
             if(!header.Checked)return;
             foreach(var r in rows)r.Checked=false;
