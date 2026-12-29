@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Management;
@@ -47,7 +46,6 @@ internal sealed class Target : IDisposable {
     public readonly string AppDataRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"com.superwhisper.app");
     public readonly string Root;
     public readonly string PreferencesPath;
-    HashSet<int> strangers=new HashSet<int>();
     static Process Child(Process parent,bool renderer) {
         Process found=null;
         using(var search=new ManagementObjectSearcher("SELECT ProcessId,CommandLine FROM Win32_Process WHERE Name='msedgewebview2.exe' AND ParentProcessId="+parent.Id))
@@ -91,18 +89,9 @@ internal sealed class Target : IDisposable {
     public void Dispose(){View.Dispose(); Browser.Dispose(); App.Dispose();}
     public bool Gone {get{return App.HasExited || Browser.HasExited || View.Exited;}}
     public bool Owns(uint id){return id==App.Id || id==Browser.Id || id==View.Id;}
-    // Whether Superwhisper is recording, or null if Windows won't say. Windows' list of when apps last used
-    // the microphone doesn't follow Superwhisper, so this asks for the live recordings.
-    public bool? Recording(int maxAge){
-        var ids=Audio.Recording(maxAge);
-        if(ids==null)return null;
-        if(ids.Count==0)return false;
-        if(ids.Overlaps(Processes.WithWebViews("Superwhisper.exe")))return true;
-        if(ids.SetEquals(strangers))return false;
-        strangers=ids;
-        Processes.Renew(); // It may be a process of Superwhisper's that is newer than the list.
-        return ids.Overlaps(Processes.WithWebViews("Superwhisper.exe"));
-    }
-    // Right after its own start, Superwhisper is still loading.
+    // Whether Superwhisper is recording, or null if that isn't known. Windows' list of when apps last used the
+    // microphone doesn't follow Superwhisper, so this asks for the live recordings.
+    public bool? Recording(int maxAge){return Audio.Recording("Superwhisper.exe",maxAge);}
+    // Right after its own start, Superwhisper is still loading. The 30 idle seconds start after this.
     public bool JustStarted {get{return (DateTime.Now-App.StartTime).TotalMinutes<2;}}
 }

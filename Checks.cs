@@ -284,8 +284,15 @@ internal class Checks {
         Assert(!c.RestReady(330000,false) && c.RestReady(331000,false),"until 30 seconds after its report");
         c.Down(false,0); c.Up(5000,1); c.Rest(6000);
         Assert(!c.RestReady(60000,false),"nor is a transcript that was still on its way");
-        c.RestReady(604500,false);
+        c.Listen(604500,false); c.RestReady(604500,false);
+        Assert(c.Recording,"for 10 minutes"); c.Listen(605000,false);
         Assert(!c.RestReady(605000,false) && c.RestReady(634500,false),"a report that never comes stops counting after 10 minutes");
+        c.Down(true,0); c.Listen(900000,true); c.Listen(1499000,false);
+        Assert(c.Recording,"the 10 minutes start when a long recording ends");
+        c.Listen(1500000,null);
+        Assert(c.Recording,"and wait while the microphone can't be read");
+        c.Forget();
+        Assert(!c.Recording,"a closed app has no recording");
     }
     // Prints which programs are recording, each time that changes, for a minute.
     static void WatchRecording(){

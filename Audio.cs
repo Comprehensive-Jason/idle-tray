@@ -64,26 +64,40 @@ internal static class Audio {
     }
     static readonly object recordingGate=new object();
     static readonly Stopwatch recordingAge=new Stopwatch();
-    static HashSet<int> recording;
+    static bool? recording;
+    static HashSet<int> strangers=new HashSet<int>();
     static bool recordingLogged, asking;
-    // The processes using a microphone, or null if that isn't known (yet). Never waits: Windows can take most of a
-    // second to answer, and the caller's thread also handles the keyboard. So a call returns the last answer,
-    // and asks again in the background once that is maxAge milliseconds old.
-    public static HashSet<int> Recording(int maxAge){
+    // Whether an app is using a microphone, or null if that isn't known (yet). For one app only: Superwhisper.
+    // Never waits: Windows can take most of a second to answer, and the caller's thread also handles the keyboard.
+    // So a call returns the last answer, and asks again in the background once that is maxAge milliseconds old.
+    public static bool? Recording(string exe,int maxAge){
         lock(recordingGate){
             long age=recordingAge.IsRunning ? recordingAge.ElapsedMilliseconds : long.MaxValue;
-            if(age>=maxAge && !asking){asking=true; ThreadPool.QueueUserWorkItem(delegate {Ask();});}
+            if(age>=maxAge && !asking){asking=true; ThreadPool.QueueUserWorkItem(delegate {Ask(exe);});}
             return age<maxAge+1500 ? recording : null;
         }
     }
-    static void Ask(){
-        HashSet<int> now=null;
-        try {now=Active(Microphones);}
-        catch(Exception e){
+    static void Ask(string exe){
+        bool? now=null;
+        try {
+            var ids=Active(Microphones);
+            now=ids.Count>0 && ids.Overlaps(Processes.WithWebViews(exe));
+            if(now==false && !ids.SetEquals(strangers)){
+                Processes.Renew(); // It may be a process of the app's that is newer than the list.
+                now=ids.Overlaps(Processes.WithWebViews(exe));
+                strangers=ids;
+            }
+        }catch(Exception e){
+            now=null;
             if(!recordingLogged)Log.Write("Idle Tray","can't tell which apps are recording: "+e.Message);
             recordingLogged=true;
         }
         lock(recordingGate){recording=now; recordingAge.Restart(); asking=false;}
+    }
+    // A microphone that can't be read isn't a silent one, so asking about those fails instead of leaving it out.
+    static bool Missed(int result,int flow){
+        if(result<0 && flow==Microphones)Marshal.ThrowExceptionForHR(result);
+        return result<0;
     }
     public const int Microphones=1, Both=2;
     public static HashSet<int> Active(int flow=Both){
@@ -93,20 +107,20 @@ internal static class Audio {
             var all=(IDeviceEnumerator)new DeviceEnumerator(); used.Add(all);
             IDevices devices;
             Marshal.ThrowExceptionForHR(all.EnumAudioEndpoints(flow,1,out devices)); used.Add(devices); // The ones plugged in and switched on.
-            uint count; devices.GetCount(out count);
+            uint count; if(Missed(devices.GetCount(out count),flow))return found;
             for(uint i=0;i<count;i++){
                 IDevice device; object made; ISessions sessions; int n;
-                if(devices.Item(i,out device)<0)continue;
+                if(Missed(devices.Item(i,out device),flow))continue;
                 used.Add(device);
                 var iid=typeof(ISessionManager).GUID;
-                if(device.Activate(ref iid,23,IntPtr.Zero,out made)<0)continue;
+                if(Missed(device.Activate(ref iid,23,IntPtr.Zero,out made),flow))continue;
                 used.Add(made);
-                if(((ISessionManager)made).GetSessionEnumerator(out sessions)<0)continue;
+                if(Missed(((ISessionManager)made).GetSessionEnumerator(out sessions),flow))continue;
                 used.Add(sessions);
-                if(sessions.GetCount(out n)<0)continue;
+                if(Missed(sessions.GetCount(out n),flow))continue;
                 for(int j=0;j<n;j++){
                     object one; int state, pid;
-                    if(sessions.GetSession(j,out one)<0)continue;
+                    if(Missed(sessions.GetSession(j,out one),flow))continue;
                     used.Add(one);
                     var session=one as ISession;
                     if(session!=null && session.GetState(out state)>=0 && state==1 && session.GetProcessId(out pid)>=0)found.Add(pid);

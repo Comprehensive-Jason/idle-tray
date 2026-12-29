@@ -6,7 +6,7 @@ One tray icon for Windows 11 that stops desktop apps from holding RAM (and, for 
 
 | App | What it does | When |
 |---|---|---|
-| Superwhisper | Pauses its page and trims its RAM | 10 seconds after a push-to-talk dictation finishes, or after 30 idle seconds following a start, an unlock, or a resume |
+| Superwhisper | Pauses its page and trims its RAM | 10 seconds after a push-to-talk dictation finishes, or after 30 idle seconds following a start, an unlock, or a resume (2.5 minutes after Superwhisper itself starts) |
 | ClickUp | Trims its RAM, never pauses it | 10 seconds after it leaves the screen, then at most every 2 minutes |
 | Todoist | Trims its RAM, never pauses it | Same as ClickUp |
 | Google Drive | Pauses its window and trims its RAM; syncing carries on | After 30 seconds hidden |

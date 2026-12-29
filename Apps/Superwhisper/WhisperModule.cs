@@ -41,6 +41,7 @@ internal sealed class WhisperModule : Module {
     DateTime started;
     string lastProblem;
     volatile bool stopping, pauseAsked;
+    int pauseTries;
     volatile bool trimWhenPaused=Settings.Read(Settings.TrimWhenPaused,true);
 
     public WhisperModule():base("Whisper","Superwhisper","Superwhisper.exe"){key=OnKey;}
@@ -242,6 +243,7 @@ internal sealed class WhisperModule : Module {
         }
         if(!claim.Take()){Status=new Status(Light.Problem,"The old WhisperIdle is still running"); return;}
         if(target!=null && (failed || target.Gone)){
+            if(target.Gone)cycle.Forget();
             Detach(target.Gone?"Superwhisper closed":"started over after a problem");
             Processes.Renew();
             nextAttempt=Now+2000;
@@ -272,16 +274,19 @@ internal sealed class WhisperModule : Module {
             Wake("shortcut not understood");
         }else{
             if(!hotkeys.CanAutoPause && (cycle.Held || cycle.Waiting || cycle.Resting))cycle.Cancel();
-            if(target.View.Paused || pauseAsked || cycle.Waiting || cycle.Resting){
+            if(target.View.Paused || pauseAsked || cycle.Waiting || cycle.Resting || cycle.Recording){
                 bool inApp=InApp();
                 bool? recording=target.Recording(target.View.Paused?2000:1000);
+                cycle.Listen(Now,recording);
+                bool wait=false;
                 if(target.View.Paused){
                     if(inApp || recording==true){
                         Wake(inApp?"its window is in front":"it is recording");
                         cycle.Cancel();
                     }
                 }else if(pauseAsked){
-                    if(cycle.Held || cycle.Waiting || inApp || recording==true)notes.Add("not paused by hand: it is in use");
+                    if(recording==null && ++pauseTries<6)wait=true; // The answer comes from the background.
+                    else if(cycle.Held || cycle.Waiting || cycle.Recording || inApp || recording!=false)notes.Add("not paused by hand: it is in use");
                     else {cycle.Cancel(); Pause("by hand");}
                 }else if(cycle.Waiting){
                     bool history=cycle.History;
@@ -289,9 +294,10 @@ internal sealed class WhisperModule : Module {
                     else if(cycle.Ready(Now,GetClipboardSequenceNumber(),recording==true))Pause("after a dictation");
                     else if(!cycle.Waiting)notes.Add("staying awake: "+(history?"nothing was pasted":"no transcript")+" within 90 s");
                 }else if(cycle.RestReady(Now,inApp || recording!=false || target.JustStarted))Pause("while idle"); // Unknown counts as in use here.
+                if(wait)return;
             }
         }
-        pauseAsked=false;
+        pauseAsked=false; pauseTries=0;
         Status=hotkeys.Error!=null?new Status(Light.Problem,"Shortcut not understood, staying awake"):
             !hotkeys.CanAutoPause?new Status(Light.Awake,"Push to talk is off, staying awake"):
             target.View.Paused?new Status(Light.Saving,"Paused until the next dictation"):

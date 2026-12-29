@@ -8,6 +8,13 @@ internal sealed class Cycle {
     uint baseline;
     public bool Recording { get { return recording; } }
     public void Cancel() { Held = Waiting = History = Paste = Resting = false; }
+    public void Forget() { Cancel(); recording = false; } // Superwhisper closed, so no report will come.
+    // What the microphone is doing. A report that never comes (cancelled, or no words) stops counting 10 minutes
+    // after the microphone was last in use.
+    public void Listen(long now, bool? inUse) {
+        if (inUse != false) recordingAt = now;
+        else if (now - recordingAt >= ReportLimit) recording = false;
+    }
     public void Down(bool toggle, long now = 0) {
         if (Held) return;
         Cancel();
@@ -46,7 +53,6 @@ internal sealed class Cycle {
     public void Rest(long now) { Cancel(); Resting = true; quiet = now; }
     public bool RestReady(long now, bool inUse) {
         if (!Resting) return false;
-        if (recording && now - recordingAt >= ReportLimit) recording = false; // Cancelled, or it had no words.
         if (inUse || recording) quiet = now;
         if (now - quiet < AfterRest) return false;
         Cancel();
