@@ -189,6 +189,7 @@ internal sealed class Panel : Form {
     public readonly RowList List;
     readonly Timer refresh=new Timer{Interval=500};
     ContextMenuStrip menu;
+    readonly ContextMenuStrip rowMenu=new ContextMenuStrip(); // For the apps the user added.
     public Panel(IList<Module> modules,Overview overview,Func<Module> chosen,Action<Module> choose,Action<string> warn,Action<Candidate> add,Action<AddedApp> remove,Theme theme,Point at,Rectangle area){
         this.modules=modules; this.overview=overview; this.theme=theme;
         At=at;
@@ -208,15 +209,32 @@ internal sealed class Panel : Form {
         // At most about 60% of the screen's height. Half a row at the bottom shows that there is more to scroll to.
         int most=Math.Max(2,(int)((area.Height*0.6-top-S(10))/row-0.5));
         bool scrolls=modules.Count>most;
-        List=new RowList(theme){Location=new Point(0,top),Size=new Size(S(380),scrolls?most*row+row/2:row*modules.Count),TabIndex=2};
+        int firstAdded=0, gap=S(13);
+        while(firstAdded<modules.Count && !(modules[firstAdded] is AddedApp))firstAdded++;
+        bool split=firstAdded>0 && firstAdded<modules.Count; // A line between the built-in apps and the added ones.
+        List=new RowList(theme){Location=new Point(0,top),Size=new Size(S(380),scrolls?most*row+row/2:row*modules.Count+(split?gap:0)),TabIndex=2};
         ClientSize=new Size(S(380),top+List.Height+S(10));
         int wide=List.Width-(scrolls?SystemInformation.VerticalScrollBarWidth:0);
+        rowMenu.Font=small;
+        rowMenu.Opening+=(o,e)=>{
+            while(rowMenu.Items.Count>0)rowMenu.Items[0].Dispose();
+            int index=rows.IndexOf(rowMenu.SourceControl as Row);
+            var app=index<0 ? null : modules[index] as AddedApp;
+            if(app==null){e.Cancel=true; return;}
+            var item=new ToolStripMenuItem("Remove "+app.Name.Replace("&","&&")+" from the list");
+            item.Click+=delegate {remove(app);};
+            rowMenu.Items.Add(item);
+            MenuColors.Apply(rowMenu,theme);
+            e.Cancel=false;
+        };
         for(int i=0;i<modules.Count;i++){
             var m=modules[i];
+            if(split && i==firstAdded)List.Controls.Add(new Control{BackColor=theme.Line,TabStop=false,AccessibleRole=AccessibleRole.Separator,Bounds=new Rectangle(S(20),i*row+gap/2,wide-2*S(20),Math.Max(1,S(1)))});
             var sw=new Switch(theme,s){Checked=m.Enabled,AccessibleName=m.Name+" on or off"};
             sw.Location=new Point(wide-(scrolls?S(14):S(17))-sw.Width,(row-sw.Height)/2);
             sw.CheckedChanged+=delegate {if(!m.SetEnabled(sw.Checked))warn(m.Name);};
-            var r=new Row(m,theme,s,name,small,sw){Checked=m==chosen(),Bounds=new Rectangle(0,i*row,wide,row),TabIndex=i};
+            var r=new Row(m,theme,s,name,small,sw){Checked=m==chosen(),Bounds=new Rectangle(0,i*row+(split && i>=firstAdded?gap:0),wide,row),TabIndex=i};
+            if(m is AddedApp)r.ContextMenuStrip=rowMenu;
             r.Controls.Add(sw);
             r.CheckedChanged+=delegate {if(r.Checked){header.Checked=false; header.TabStop=true; choose(m);}};
             List.Controls.Add(r);
@@ -224,11 +242,11 @@ internal sealed class Panel : Form {
         }
         List.AutoScroll=true;
         Controls.Add(List);
-        var adder=new Picker(theme,s){Font=small,Text="Add an app",AccessibleName="Add or remove an app",Size=new Size(S(104),S(32)),TabIndex=0};
+        var adder=new Picker(theme,s){Font=small,Text="Add an app",AccessibleName="Add an app",Size=new Size(S(104),S(32)),TabIndex=0};
         adder.Location=new Point(Width-S(17)-adder.Width,S(16));
         adder.Click+=delegate {
             NewMenu();
-            FillAdder(add,remove);
+            FillAdder(add);
             MenuColors.Apply(menu,theme);
             menu.Show(adder,new Point(adder.Width,adder.Height+S(4)),ToolStripDropDownDirection.BelowLeft);
         };
@@ -255,23 +273,15 @@ internal sealed class Panel : Form {
         if(menu!=null)menu.Dispose();
         menu=new ContextMenuStrip{Font=small,ImageScalingSize=new Size(S(16),S(16))};
     }
-    void FillAdder(Action<Candidate> add,Action<AddedApp> remove){
-        var added=new List<AddedApp>();
+    void FillAdder(Action<Candidate> add){
         var taken=new List<string>();
-        foreach(var m in modules){taken.Add(m.Exe); var a=m as AddedApp; if(a!=null)added.Add(a);}
+        foreach(var m in modules)taken.Add(m.Exe);
         var found=Candidate.Find(taken);
         if(found.Count==0)menu.Items.Add(new ToolStripMenuItem("No other large apps are running"){Enabled=false});
         foreach(var c in found){
             var pick=c;
             var item=new ToolStripMenuItem(c.Name.Replace("&","&&"),Icons.ForApp(c.Path,S(16))){ShortcutKeyDisplayString=(c.Bytes>>20)+" MB"};
             item.Click+=delegate {add(pick);};
-            menu.Items.Add(item);
-        }
-        if(added.Count>0)menu.Items.Add(new ToolStripSeparator());
-        foreach(var a in added){
-            var pick=a;
-            var item=new ToolStripMenuItem("Remove "+a.Name.Replace("&","&&"));
-            item.Click+=delegate {remove(pick);};
             menu.Items.Add(item);
         }
     }
@@ -281,8 +291,8 @@ internal sealed class Panel : Form {
         overview.Update();
         header.Changed();
     }
-    // Scrolls to the app added last.
-    public void ShowLast(){List.ScrollControlIntoView(rows[rows.Count-1]);}
+    // Scrolls to an app.
+    public void Reveal(Module m){List.ScrollControlIntoView(rows[modules.IndexOf(m)]);}
     protected override CreateParams CreateParams {get{var p=base.CreateParams; p.ExStyle|=0x80; p.ClassStyle|=0x20000; return p;}} // Tool window with a shadow.
     protected override void OnHandleCreated(EventArgs e){
         base.OnHandleCreated(e);
@@ -293,7 +303,7 @@ internal sealed class Panel : Form {
     protected override void OnDeactivate(EventArgs e){base.OnDeactivate(e); Close();}
     protected override void OnKeyDown(KeyEventArgs e){if(e.KeyCode==Keys.Escape)Close(); base.OnKeyDown(e);}
     protected override void Dispose(bool disposing){
-        if(disposing){refresh.Dispose(); if(menu!=null)menu.Dispose(); title.Dispose(); name.Dispose(); small.Dispose();}
+        if(disposing){refresh.Dispose(); rowMenu.Dispose(); if(menu!=null)menu.Dispose(); title.Dispose(); name.Dispose(); small.Dispose();}
         base.Dispose(disposing);
     }
 }

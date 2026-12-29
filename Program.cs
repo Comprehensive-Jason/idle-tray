@@ -52,40 +52,41 @@ internal sealed class Program : ApplicationContext {
     void Warn(string what){tray.ShowBalloonTip(5000,"Idle Tray","Could not save the setting for "+what+". It applies until Idle Tray exits.",ToolTipIcon.Warning);}
     // Clicking the icon while the panel is open closes the panel first (it lost focus), so don't open it straight away again.
     void Toggle(){if(panel==null && unchecked(Environment.TickCount-closedAt)>300)Open();}
-    void Open(){Open(Cursor.Position,false);}
-    void Open(Point at,bool last){
+    void Open(){Open(Cursor.Position);}
+    void Open(Point at){
         if(panel!=null){panel.Activate(); return;}
         var made=panel=new Panel(modules,overview,()=>chosen,Choose,Warn,Add,Remove,new Theme(),at,Screen.FromPoint(at).WorkingArea);
         panel.FormClosed+=delegate {if(panel==made)panel=null; closedAt=Environment.TickCount;};
         panel.Show();
         panel.Activate();
-        if(last)panel.ShowLast();
     }
     List<string> Taken(){return modules.ConvertAll(m=>m.Exe);}
     void Add(Candidate c){
         if(Taken().Exists(e=>e.Equals(c.Exe,StringComparison.OrdinalIgnoreCase)))return;
         var app=new AddedApp(c.Exe,c.Name);
-        modules.Add(app);
+        int before=modules.FindIndex(m=>m is AddedApp && AddedApp.ByName(m,app)>0);
+        modules.Insert(before<0?modules.Count:before,app); // Alphabetical, after the built-in ones.
         if(!app.Enabled)app.SetEnabled(true); // Left off when it was removed earlier.
         app.Start();
-        ListChanged("added "+c.Name,true);
+        ListChanged("added "+c.Name,app);
     }
     void Remove(AddedApp app){
         app.RequestStop();
         app.Join(4000);
         modules.Remove(app);
         if(chosen==app)Choose(whisper);
-        ListChanged("removed "+app.Name,false);
+        ListChanged("removed "+app.Name,null);
     }
-    void ListChanged(string what,bool added){
+    void ListChanged(string what,Module added){
         Log.Write("Idle Tray",what);
         if(!AddedApp.Save(modules))Warn("the added apps");
         // Open a new panel with the right rows, once the menu that led here has closed.
         var old=panel;
         if(old!=null)SynchronizationContext.Current.Post(delegate {
-            var at=old.At;
+            var at=old.At; int scrolled=-old.List.AutoScrollPosition.Y;
             old.Close();
-            Open(at,added);
+            Open(at);
+            if(added!=null)panel.Reveal(added); else panel.List.AutoScrollPosition=new Point(0,scrolled);
         },null);
     }
     void Choose(Module m){chosen=m; if(!Settings.Write(Settings.TrayModule,m.Id))Warn("the tray icon"); Refresh();}

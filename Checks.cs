@@ -83,6 +83,30 @@ internal class Checks {
         for(int s=from;s<=to;s+=5)if(r.ShouldTrim(TimeSpan.FromSeconds(s),onScreen,bytes,busy))return s;
         return -1;
     }
+    // When it trims an app that always has this share of its memory out of RAM: the first six times, in seconds.
+    static string Trims(Rule r,double share){
+        var at=new List<string>();
+        for(int s=0;s<=3600 && at.Count<6;s+=5){
+            if(at.Count>0)r.Observe(share);
+            if(r.ShouldTrim(TimeSpan.FromSeconds(s),false,Big,false))at.Add(s.ToString());
+        }
+        return String.Join(" ",at.ToArray());
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true)] static extern bool SetProcessWorkingSetSize(IntPtr process,IntPtr least,IntPtr most);
+    static void CheckLocked(){
+        var app=new App(Path.GetFileName(Process.GetCurrentProcess().MainModule.FileName));
+        Processes.Renew();
+        var r=app.Read();
+        Assert(r.Kept==0 && !r.Locked,"an ordinary app keeps nothing in RAM");
+        using(var me=Process.GetCurrentProcess()){
+            IntPtr least=me.MinWorkingSet, most=me.MaxWorkingSet;
+            Assert(SetProcessWorkingSetSize(me.Handle,(IntPtr)(200<<20),(IntPtr)(220<<20)),"raised the minimum");
+            r=app.Read();
+            Assert(r.Locked && r.Kept==r.Bytes,"an app that keeps itself in RAM is recognized");
+            SetProcessWorkingSetSize(me.Handle,least,most);
+        }
+        Assert(!Memory.Locked(300,100) && Memory.Locked(300,150) && !Memory.Locked(0,0),"a small locked part still leaves something to trim");
+    }
     static void CheckRule(){
         Assert(Until(new Rule(),0,3600)==10,"trims 10 s after leaving the screen");
         Assert(Until(new Rule(),0,3600,onScreen:true)==-1,"never trims while on screen");
@@ -98,6 +122,11 @@ internal class Checks {
         Assert(Until(r,7200,9000)==7210,"sleep does not count as time off screen");
         r=new Rule(); Until(r,0,10); r.Forget();
         Assert(Until(r,15,3600)==25,"a restarted app starts over");
+        r=new Rule();
+        Assert(Trims(r,0.2)=="10 130 370 850 1810 2770","waits longer each time an app reads its memory straight back, up to 16 minutes");
+        Until(r,3605,3605,onScreen:true);
+        Assert(Until(r,3610,9000)==3620 && Until(r,3625,9000)==3740,"starts over once the app was on screen");
+        Assert(Trims(new Rule(),0.5)=="10 130 250 370 490 610","keeps to 2 minutes while trimming helps");
     }
     static ScreenView.Pane P(int x,int y,int w,int h,bool ours,bool solid=true,bool active=false){
         return new ScreenView.Pane{Area=new Rectangle(x,y,w,h),Ours=ours,Solid=solid,Active=active};
@@ -186,6 +215,8 @@ internal class Checks {
             Assert(back.Count==1 && back[0].Exe=="Obsidian.exe" && back[0].Name=="Obsidian","added apps come back");
             Settings.Write(Settings.AddedApps,new[]{"explorer.exe|Explorer","ClickUp.exe|ClickUp","junk","A.exe|A","a.exe|A"});
             Assert(AddedApp.Load(new[]{"clickup.exe"}).Count==1,"skips forbidden, built in, broken, and repeated entries");
+            Settings.Write(Settings.AddedApps,new[]{"z.exe|Zed","b.exe|beta","a.exe|Alpha"});
+            Assert(String.Join(" ",AddedApp.Load(new string[0]).ConvertAll(a=>a.Name).ToArray())=="Alpha beta Zed","added apps are in alphabetical order");
         } finally {Settings.Key=real; Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(sub,false);}
     }
     // Read only: what the "Add an app" menu would offer, what is playing sound, and how long those take.
@@ -246,18 +277,20 @@ internal class Checks {
             new Fake("b","ClickUp",Light.Saving,"Off screen, 84 MB (was 541 MB)",local+@"\Programs\desktop\ClickUp.exe",457L<<20),
             new Fake("c","Todoist",Light.Problem,"Can't read it: Access is denied, and so on until the text runs out",local+@"\Programs\todoist\Todoist.exe"),
             new Fake("d","Google Drive",Light.Absent,"Not running",null)};
+        var some=new List<Module>(list);
+        some.Add(new AddedApp("m.exe","Obsidian"));
         Settings.Key=@"HKEY_CURRENT_USER\Software\IdleTrayShot";
         using(var all=new Bitmap(1100,760))
         using(var g=Graphics.FromImage(all)){
             g.Clear(Color.Gray);
             var many=new List<Module>(list);
-            for(int i=1;i<=6;i++)many.Add(new Fake("m"+i,"Another program "+i,Light.Awake,"On screen, 300 MB",null));
+            for(int i=1;i<=6;i++)many.Add(new AddedApp("m"+i+".exe","Another program "+i));
             var few=new Overview(new List<Module>{list[0],list[1]}); var lots=new Overview(many);
             // The usual few apps, then more than fit, with Idle Tray itself in the tray icon.
-            for(int i=0;i<2;i++)using(var p=new Panel(i==0?list:many,i==0?few:lots,()=>i==0?list[1]:lots,m=>{},w=>{},c=>{},a=>{},new Theme(i==0),Cursor.Position,new Rectangle(0,0,1920,1020))){
+            for(int i=0;i<2;i++)using(var p=new Panel(i==0?some:many,i==0?few:lots,()=>i==0?list[1]:lots,m=>{},w=>{},c=>{},a=>{},new Theme(i==0),Cursor.Position,new Rectangle(0,0,1920,1020))){
                 p.Location=new Point(-9000,-9000); p.Show(); // Off every screen, so the switches exist to be drawn.
                 ((Switch)p.List.Controls[3].Controls[0]).Checked=false;
-                if(i==1)p.ShowLast();
+                if(i==1)p.Reveal(many[many.Count-1]);
                 using(var b=new Bitmap(p.Width,p.Height)){p.DrawToBitmap(b,new Rectangle(Point.Empty,p.Size)); g.DrawImage(b,20+i*(p.Width+20),10,p.Width,p.Height);}
             }
             int x=20; // Tray badges: each app in each state, on a dark and a light taskbar.
@@ -310,6 +343,7 @@ internal class Checks {
         CheckSavings();
         CheckAdding();
         CheckOverview();
+        CheckLocked();
         c.Down(false);c.Down(false);c.Completed(5);
         Assert(c.Held && !c.Ready(60000,2,false),"held and repeat");
         c.Up(0,1);

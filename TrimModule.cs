@@ -9,22 +9,29 @@ using System.Threading;
 // Decides when to trim. No Windows calls, so Checks.cs can run it on a made-up clock.
 internal sealed class Rule {
     // The short wait keeps a quick Alt+Tab away and back from costing a trim.
-    public static readonly TimeSpan OffFor=TimeSpan.FromSeconds(10), Between=TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan OffFor=TimeSpan.FromSeconds(10), Between=TimeSpan.FromMinutes(2), Longest=TimeSpan.FromMinutes(16);
     public const long TrimAbove=150L<<20;
     public const double BusyCores=0.10; // Above this share of one CPU core, the app is doing real work (a call, a clip, a sync).
+    public const double Worthwhile=1/3.0; // An app that keeps less than this out of RAM, on average, reads it straight back. Trim it less often.
     TimeSpan? offSince, lastTrim, lastTick;
+    TimeSpan wait=Between;
+    double shares; int readings;
+    // How much of the app is out of RAM, from 0 to 1. Called on every tick after a trim.
+    public void Observe(double share){shares+=share; readings++;}
     public bool ShouldTrim(TimeSpan now,bool onScreen,long bytes,bool busy) {
         // Ticks stop during sleep, so a long gap says nothing about how long the app was out of sight.
         if(lastTick.HasValue && now-lastTick.Value>TimeSpan.FromMinutes(1))offSince=null;
         lastTick=now;
-        if(onScreen){offSince=null; return false;}
+        if(onScreen){offSince=null; wait=Between; shares=readings=0; return false;}
         if(!offSince.HasValue)offSince=now;
         if(now-offSince.Value<OffFor || bytes<=TrimAbove || busy)return false;
-        if(lastTrim.HasValue && now-lastTrim.Value<Between)return false;
+        if(lastTrim.HasValue && now-lastTrim.Value<wait)return false;
+        if(readings>0)wait=shares/readings>=Worthwhile ? Between : wait+wait<Longest ? wait+wait : Longest;
+        shares=readings=0;
         lastTrim=now;
         return true;
     }
-    public void Forget(){offSince=null; lastTrim=null;}
+    public void Forget(){offSince=null; lastTrim=null; wait=Between; shares=readings=0;}
 }
 
 internal struct Reading {
@@ -32,6 +39,8 @@ internal struct Reading {
     public bool OnScreen;
     public long Bytes;      // Private memory in RAM, the figure Task Manager shows.
     public long Commit;     // All private memory it has asked for, in RAM or not.
+    public long Kept;       // The part of Bytes the app insists on keeping in RAM.
+    public bool Locked {get{return Memory.Locked(Bytes,Kept);}}
     public List<int> Ids;
     public TimeSpan Cpu;
 }
@@ -80,7 +89,7 @@ internal sealed class App {
         if(ids.Count==0)return r;
         r.OnScreen=ScreenView.Shows(ids);
         r.Processes=Each(ids,QueryLimited,h=>{
-            Memory.Add(h,ref r.Bytes,ref r.Commit);
+            Memory.Add(h,ref r.Bytes,ref r.Commit,ref r.Kept);
             long created,exited,kernel,user;
             Need(GetProcessTimes(h,out created,out exited,out kernel,out user));
             r.Cpu+=TimeSpan.FromTicks(kernel+user);
@@ -91,10 +100,10 @@ internal sealed class App {
     public bool Listening(){return Path!=null && Microphone.Busy(Microphone.KeyFor(Path));}
     public void Trim(){Each(Processes.WithWebViews(exe),QueryLimited|SetQuota,h=>Need(K32EmptyWorkingSet(h)));}
     // For choosing apps: its memory, or an exception if Windows wouldn't let it be trimmed.
-    public void Size(out long bytes,out long commit){
-        long b=0, c=0;
-        Each(Processes.WithWebViews(exe),QueryLimited|SetQuota,h=>Memory.Add(h,ref b,ref c));
-        bytes=b; commit=c;
+    public void Size(out long bytes,out long commit,out long kept){
+        long b=0, c=0, k=0;
+        Each(Processes.WithWebViews(exe),QueryLimited|SetQuota,h=>Memory.Add(h,ref b,ref c,ref k));
+        bytes=b; commit=c; kept=k;
     }
 }
 
@@ -120,6 +129,7 @@ internal abstract class TrimModule : Module {
         TimeSpan trimmedAt=TimeSpan.Zero;
         long compressed=-1; // Windows' compressed memory just before the latest trim, or -1 once compared.
         string lastError=null;
+        bool wasLocked=false;
         while(!stopping) {
             if(!Enabled) {
                 claim.Release(); rule.Forget(); before=lastCount=0; compressed=-1; baseline.End(); Saved=0;
@@ -148,7 +158,10 @@ internal abstract class TrimModule : Module {
                         Compressed.Shared.Observe(lastSize-r.Bytes,Compressed.Size()-compressed);
                         compressed=-1;
                     }
-                    if(rule.ShouldTrim(now,r.OnScreen,r.Bytes,busy || sound)) {
+                    if(baseline.Active)rule.Observe(baseline.Share(r.Bytes,r.Commit));
+                    if(r.Locked && !wasLocked)Log.Write(Name,"keeps "+Mb(r.Kept)+" of its "+Mb(r.Bytes)+" locked in RAM, so it is not trimmed");
+                    wasLocked=r.Locked;
+                    if(rule.ShouldTrim(now,r.OnScreen,r.Locked ? 0 : r.Bytes-r.Kept,busy || sound)) {
                         before=lastSize=r.Bytes; trimmedAt=now; compressed=Compressed.Size();
                         app.Trim();
                         baseline.Begin(r.Bytes,r.Commit);
@@ -158,8 +171,9 @@ internal abstract class TrimModule : Module {
                     }
                     Saved=baseline.Saved(r.Bytes,r.Commit);
                     Status=r.OnScreen ? new Status(Light.Awake,"On screen, "+Mb(r.Bytes)) :
+                        r.Locked ? new Status(Light.Awake,"Can't trim, locks its RAM, "+Mb(r.Bytes)) :
                         Saved>0 ? new Status(Light.Saving,"Off screen, "+Mb(r.Bytes)+" (was "+Mb(r.Bytes+Saved)+")") :
-                        r.Bytes<=Rule.TrimAbove ? new Status(Light.Saving,"Off screen, "+Mb(r.Bytes)) :
+                        r.Bytes-r.Kept<=Rule.TrimAbove ? new Status(Light.Saving,"Off screen, "+Mb(r.Bytes)) :
                         new Status(Light.Waiting,(sound?"Playing sound off screen, ":busy?"Busy off screen, ":"Off screen, trimming soon, ")+Mb(r.Bytes));
                 }
                 lastError=null;

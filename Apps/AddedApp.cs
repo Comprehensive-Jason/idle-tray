@@ -16,8 +16,10 @@ internal sealed class AddedApp : TrimModule {
             string exe=line.Substring(0,bar);
             if(!NeverTouch.Exe(exe) && seen.Add(exe))list.Add(new AddedApp(exe,line.Substring(bar+1)));
         }
+        list.Sort((a,b)=>ByName(a,b));
         return list;
     }
+    public static int ByName(Module a,Module b){return String.Compare(a.Name,b.Name,StringComparison.CurrentCultureIgnoreCase);}
     public static bool Save(IEnumerable<Module> modules){
         var lines=new List<string>();
         foreach(var m in modules)if(m is AddedApp)lines.Add(m.Exe+"|"+m.Name);
@@ -48,8 +50,9 @@ internal sealed class Candidate {
         foreach(var exe in Processes.Names()){
             if(skip.Contains(exe) || NeverTouch.Exe(exe) || !Processes.Named(exe).Exists(windowed.Contains))continue;
             var app=new App(exe);
-            long bytes, commit;
-            try {app.Size(out bytes,out commit);} catch(Win32Exception){continue;} // Runs as administrator, so it can't be trimmed.
+            long bytes, commit, kept;
+            try {app.Size(out bytes,out commit,out kept);} catch(Win32Exception){continue;} // Runs as administrator, so it can't be trimmed.
+            if(Memory.Locked(bytes,kept))continue; // Trimming would do nothing.
             // Goes by all its memory, not just what is in RAM: when RAM is short, Windows has moved some out already.
             if(commit>Rule.TrimAbove && app.Path!=null)found.Add(new Candidate{Exe=exe,Path=app.Path,Bytes=bytes,Name=NameOf(app.Path)});
         }

@@ -6,17 +6,24 @@ using System.Runtime.InteropServices;
 
 internal static class Memory {
     [DllImport("kernel32.dll",SetLastError=true)] static extern bool K32GetProcessMemoryInfo(IntPtr process,ref Counters counters,int size);
+    public static bool Locked(long inRam,long kept){return kept>0 && kept*2>=inRam;}
     [StructLayout(LayoutKind.Sequential)] struct Counters { // PROCESS_MEMORY_COUNTERS_EX2
         public int Size; public uint Faults;
         public UIntPtr PeakWorkingSet,WorkingSet,PeakPaged,Paged,PeakNonPaged,NonPaged,Pagefile,PeakPagefile,Private,PrivateWorkingSet;
         public ulong SharedCommit;
     }
-    // Adds one process: private memory in RAM (what Task Manager shows), and everything private it has asked for.
-    public static void Add(IntPtr process,ref long inRam,ref long commit){
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetProcessWorkingSetSizeEx(IntPtr process,out UIntPtr least,out UIntPtr most,out uint flags);
+    public static void Add(IntPtr process,ref long inRam,ref long commit){long kept=0; Add(process,ref inRam,ref commit,ref kept);}
+    // Adds one process: private memory in RAM (what Task Manager shows), everything private it has asked for, and what it keeps in RAM.
+    // A program can lock its memory in RAM (VirtualLock), and then nobody can trim it. Raycast does. Finding locked pages means asking
+    // about every page, but a program must first raise its minimum RAM to at least what it locks, from Windows' usual 0.2 MB.
+    public static void Add(IntPtr process,ref long inRam,ref long commit,ref long kept){
         var c=new Counters(); c.Size=Marshal.SizeOf(typeof(Counters));
         if(!K32GetProcessMemoryInfo(process,ref c,c.Size))throw new Win32Exception(Marshal.GetLastWin32Error());
         inRam+=(long)c.PrivateWorkingSet;
         commit+=(long)c.Private;
+        UIntPtr least, most; uint flags;
+        if(GetProcessWorkingSetSizeEx(process,out least,out most,out flags) && (ulong)least>=16<<20)kept+=Math.Min((long)least,(long)c.PrivateWorkingSet);
     }
 }
 
@@ -28,6 +35,8 @@ internal sealed class Baseline {
     public bool Active {get{return commit>0;}}
     public long Expected(long commitNow){return !Active ? 0 : commitNow>=commit ? inRam : (long)((double)inRam*commitNow/commit);}
     public long Saved(long inRamNow,long commitNow){return Math.Max(0,Expected(commitNow)-inRamNow);}
+    // The part of it that is out of RAM now, from 0 to 1.
+    public double Share(long inRamNow,long commitNow){long all=Expected(commitNow); return all<=0 ? 0 : (double)Saved(inRamNow,commitNow)/all;}
     // Before every trim. Later trims keep the first size, because without them the app would still be that big.
     public void Begin(long inRamNow,long commitNow){inRam=Math.Max(Expected(commitNow),inRamNow); commit=commitNow;}
     public void End(){inRam=commit=0;}

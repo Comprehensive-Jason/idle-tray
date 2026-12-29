@@ -31,7 +31,7 @@ An update closes Idle Tray (which wakes every app), then starts it again. Uninst
 ## Use
 
 - **Left-click the tray icon** for the panel: a switch and a live status for each app. Click an app's row to show its status in the tray icon (Superwhisper's at first), or the top row for Idle Tray's own logo, with the total saving when you point at it.
-- **Add an app** in the panel lists your running programs that have a window and more than 150 MB of memory, with the ones using the most RAM first. Pick one to trim it like ClickUp. The same menu removes it again. A long list scrolls.
+- **Add an app** in the panel lists your running programs that have a window and more than 150 MB of memory, with the ones using the most RAM first. Pick one to trim it like ClickUp. Added apps are listed alphabetically below the built-in ones; right-click one to remove it. A long list scrolls.
 - **Right-click** to pause Superwhisper now, to start Idle Tray at sign-in, to open the log, or to exit. Exiting wakes everything.
 - **Icon colors:** green = awake, amber = waiting, blue with pause bars = paused or trimmed, gray = off or not running, red = a problem (point at the icon to read it). Idle Tray's own logo stays plain, and gets a red dot if any app has a problem. An app that hasn't been seen running yet shows that logo with its own dot.
 - Running `IdleTray.exe` again opens the panel; `IdleTray.exe --quit` exits.
@@ -45,6 +45,10 @@ ClickUp and Todoist count as off the screen when no window of theirs can be seen
 A trim also needs the app to hold more than 150 MB, use less than 10% of one CPU core, and not be playing or recording sound.
 
 Some programs are never trimmed or offered: security software, anti-cheat, games and their launchers, mouse and keyboard tools, Windows itself, and anything running as administrator.
+
+**Some apps can't be trimmed.** A program can lock its memory in RAM so that it opens instantly, and Windows then keeps it there whoever asks. Raycast does this. Idle Tray doesn't offer such apps, and says so if one is already in the list.
+
+**Apps that read their memory straight back are trimmed less often.** If less than a third of an app stays out of RAM on average, the 2 minutes double each time, up to 16. They start again at 2 once you've had the app on screen.
 
 **Not everything is worth adding.** An app you open many times an hour spends time reading its memory back. A browser is better served by its own setting for unloading tabs.
 
