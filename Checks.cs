@@ -297,8 +297,17 @@ internal class Checks {
         Assert(!c.RestReady(60000,false),"a recording from before the start isn't paused");
         c.Completed(61000); c.Listen(65000,true);
         Assert(!c.Recording,"the microphone's last seconds aren't a new recording");
-        c.Listen(71000,true);
-        Assert(c.Recording,"but later use is");
+        c.Listen(66000,false); c.Listen(71000,true);
+        Assert(c.Recording,"but use after a silence is");
+        c=new Cycle(); c.Down(false,0); c.Up(1000,1); c.Completed(2000); c.Ready(2000,2,false);
+        c.Listen(2500,false); c.Listen(3000,true);
+        Assert(!c.Recording,"an answer from before the report doesn't end the last seconds");
+        c.Listen(6000,false); c.Listen(8000,true); c.Listen(9000,false);
+        Assert(!c.Ready(30000,2,false),"an earlier dictation doesn't pause a newer recording");
+        c.Completed(31000);
+        Assert(!c.Ready(40000,2,false) && c.Ready(41000,2,false),"until its report");
+        c=new Cycle(); c.Rest(0,90000); c.RestReady(20000,false); c.Rest(40000);
+        Assert(!c.RestReady(89000,false) && c.RestReady(90000,false),"waits longer after a start, even with a lock in between");
     }
     // Prints which programs are recording, each time that changes, for a minute.
     static void WatchRecording(){

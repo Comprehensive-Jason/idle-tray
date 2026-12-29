@@ -114,7 +114,7 @@ internal sealed class WhisperModule : Module {
         prefsWatch.EnableRaisingEvents=true;
         hook=SetWindowsHookExW(13,key,GetModuleHandleW(IntPtr.Zero),0);
         if(hook==IntPtr.Zero)throw new Win32Exception();
-        cycle.Rest(Now);
+        cycle.Rest(Now,Cycle.AfterStart);
         misses=0; lastProblem=null;
         Log.Write(Name,"found Superwhisper, "+hotkeys.Summary());
     }
@@ -278,7 +278,7 @@ internal sealed class WhisperModule : Module {
             Wake("shortcut not understood");
         }else{
             if(!hotkeys.CanAutoPause && (cycle.Held || cycle.Waiting || cycle.Resting))cycle.Cancel();
-            if(target.View.Paused || pauseAsked || cycle.Waiting || cycle.Resting || cycle.Recording){
+            if(target.View.Paused || pauseAsked || cycle.Waiting || cycle.Resting || cycle.Listening){
                 bool inApp=InApp();
                 bool? recording=target.Recording(target.View.Paused?2000:1000);
                 cycle.Listen(Now,recording);

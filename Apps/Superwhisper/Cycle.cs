@@ -1,20 +1,23 @@
-// When it is safe to pause: 10 quiet seconds after a dictation, or 30 quiet seconds after a start, an unlock, or a resume.
+// When it is safe to pause: 10 quiet seconds after a dictation, or 30 after a lock, an unlock, a resume, or (after a longer wait) a start.
 // Times are monotonic milliseconds. No dictation content enters this class.
 internal sealed class Cycle {
-    const long AfterDictation = 10000, AfterRest = 30000, GiveUp = 90000, ReportLimit = 600000, Tail = 10000;
+    const long AfterDictation = 10000, AfterRest = 30000, GiveUp = 90000, ReportLimit = 600000, OldestAnswer = 3000;
+    public const long AfterStart = 90000; // A transcript may have been on its way already, and the longest take about 50 seconds.
     public bool Held, Waiting, History, Paste, Resting;
-    long released, quiet, recordingAt, reported = -Tail;
+    long released, quiet, recordingAt, reported, notBefore;
     bool recording; // There is a recording whose report hasn't come yet. Outlives Cancel.
+    bool tail;      // Superwhisper keeps the microphone for some seconds after the report. That isn't a new recording.
     uint baseline;
     public bool Recording { get { return recording; } }
+    public bool Listening { get { return recording || tail; } } // Whether Listen needs to be told about the microphone.
     public void Cancel() { Held = Waiting = History = Paste = Resting = false; }
-    public void Forget() { Cancel(); recording = false; } // Superwhisper closed, or its switch is off.
+    public void Forget() { Cancel(); recording = tail = false; } // Superwhisper closed, or its switch is off.
     // What the microphone is doing. A report that never comes (cancelled, or no words) stops counting 10 minutes
     // after the microphone was last in use.
     public void Listen(long now, bool? inUse) {
         // A recording can start without its shortcut being seen, such as before this program did.
-        // Superwhisper keeps the microphone for a few seconds after the report, which isn't a new one.
-        if (inUse == true && now - reported >= Tail) recording = true;
+        if (inUse == false && now - reported >= OldestAnswer) tail = false; // An answer that is surely from after the report.
+        if (inUse == true && !tail) recording = true;
         if (inUse != false) recordingAt = now;
         else if (now - recordingAt >= ReportLimit) recording = false;
     }
@@ -23,6 +26,7 @@ internal sealed class Cycle {
         Cancel();
         Held = !toggle;
         recording = true;
+        tail = false;
         recordingAt = now;
     }
     public void Up(long now, uint sequence) {
@@ -34,6 +38,7 @@ internal sealed class Cycle {
     }
     public void Completed(long now) {
         recording = false;
+        tail = true;
         quiet = reported = now;
         if (Waiting) History = true;
     }
@@ -47,17 +52,22 @@ internal sealed class Cycle {
             baseline = sequence;
             quiet = now;
         }
-        if (inUse) quiet = now;
+        if (inUse || recording) quiet = now;
         if (!History || !Paste || now - quiet < AfterDictation) return false;
         Cancel();
         return true;
     }
     // Pause without a dictation, once nothing has used Superwhisper for a while.
-    public void Rest(long now) { Cancel(); Resting = true; quiet = now; }
+    public void Rest(long now, long atLeast = 0) {
+        Cancel();
+        Resting = true;
+        quiet = now;
+        if (now + atLeast > notBefore) notBefore = now + atLeast;
+    }
     public bool RestReady(long now, bool inUse) {
         if (!Resting) return false;
         if (inUse || recording) quiet = now;
-        if (now - quiet < AfterRest) return false;
+        if (now - quiet < AfterRest || now < notBefore) return false;
         Cancel();
         return true;
     }
