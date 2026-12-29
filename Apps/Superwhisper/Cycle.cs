@@ -1,17 +1,20 @@
 // When it is safe to pause: 10 quiet seconds after a dictation, or 30 quiet seconds after a start, an unlock, or a resume.
 // Times are monotonic milliseconds. No dictation content enters this class.
 internal sealed class Cycle {
-    const long AfterDictation = 10000, AfterRest = 30000, GiveUp = 90000, ReportLimit = 600000;
+    const long AfterDictation = 10000, AfterRest = 30000, GiveUp = 90000, ReportLimit = 600000, Tail = 10000;
     public bool Held, Waiting, History, Paste, Resting;
-    long released, quiet, recordingAt;
-    bool recording; // A shortcut started a recording whose report hasn't come yet. Outlives Cancel.
+    long released, quiet, recordingAt, reported = -Tail;
+    bool recording; // There is a recording whose report hasn't come yet. Outlives Cancel.
     uint baseline;
     public bool Recording { get { return recording; } }
     public void Cancel() { Held = Waiting = History = Paste = Resting = false; }
-    public void Forget() { Cancel(); recording = false; } // Superwhisper closed, so no report will come.
+    public void Forget() { Cancel(); recording = false; } // Superwhisper closed, or its switch is off.
     // What the microphone is doing. A report that never comes (cancelled, or no words) stops counting 10 minutes
     // after the microphone was last in use.
     public void Listen(long now, bool? inUse) {
+        // A recording can start without its shortcut being seen, such as before this program did.
+        // Superwhisper keeps the microphone for a few seconds after the report, which isn't a new one.
+        if (inUse == true && now - reported >= Tail) recording = true;
         if (inUse != false) recordingAt = now;
         else if (now - recordingAt >= ReportLimit) recording = false;
     }
@@ -31,7 +34,7 @@ internal sealed class Cycle {
     }
     public void Completed(long now) {
         recording = false;
-        quiet = now;
+        quiet = reported = now;
         if (Waiting) History = true;
     }
     // After 90 seconds without a paste, Waiting ends and the page stays awake.

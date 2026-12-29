@@ -4,7 +4,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
+using Timer=System.Windows.Forms.Timer;
 using Microsoft.Win32;
 
 // Pauses Superwhisper's page after each dictation, and after a start, an unlock, or a resume, and wakes it the moment its shortcut goes down.
@@ -135,8 +137,10 @@ internal sealed class WhisperModule : Module {
         if(!target.View.Wake())failed=true;
     }
     void Flush(){
-        foreach(string note in notes)Log.Write(Name,note);
+        if(notes.Count==0)return;
+        var now=notes.ToArray();
         notes.Clear();
+        ThreadPool.QueueUserWorkItem(delegate {foreach(string note in now)Log.Write(Name,note);}); // A slow disk must not delay the hook.
     }
 
     void PrefsChanged(object sender,FileSystemEventArgs e){ScheduleReload();}
@@ -236,7 +240,7 @@ internal sealed class WhisperModule : Module {
 
     void Step(){
         if(!Enabled){
-            Detach("turned off"); claim.Release();
+            Detach("turned off"); claim.Release(); cycle.Forget();
             nextAttempt=0;
             Status=new Status(Light.Off,"Off");
             return;

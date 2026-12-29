@@ -94,6 +94,7 @@ internal static class Audio {
         }
         lock(recordingGate){recording=now; recordingAge.Restart(); asking=false;}
     }
+    const int NoInterface=unchecked((int)0x80004002);
     // A microphone that can't be read isn't a silent one, so asking about those fails instead of leaving it out.
     static bool Missed(int result,int flow){
         if(result<0 && flow==Microphones)Marshal.ThrowExceptionForHR(result);
@@ -123,7 +124,9 @@ internal static class Audio {
                     if(Missed(sessions.GetSession(j,out one),flow))continue;
                     used.Add(one);
                     var session=one as ISession;
-                    if(session!=null && session.GetState(out state)>=0 && state==1 && session.GetProcessId(out pid)>=0)found.Add(pid);
+                    if(session==null){Missed(NoInterface,flow); continue;}
+                    if(Missed(session.GetState(out state),flow) || state!=1 || Missed(session.GetProcessId(out pid),flow))continue;
+                    found.Add(pid);
                 }
             }
         } finally {foreach(var o in used)if(o!=null)Marshal.ReleaseComObject(o);}

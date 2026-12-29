@@ -293,6 +293,12 @@ internal class Checks {
         Assert(c.Recording,"and wait while the microphone can't be read");
         c.Forget();
         Assert(!c.Recording,"a closed app has no recording");
+        c=new Cycle(); c.Rest(0); c.Listen(500,true); c.RestReady(500,true); c.Listen(5000,false);
+        Assert(!c.RestReady(60000,false),"a recording from before the start isn't paused");
+        c.Completed(61000); c.Listen(65000,true);
+        Assert(!c.Recording,"the microphone's last seconds aren't a new recording");
+        c.Listen(71000,true);
+        Assert(c.Recording,"but later use is");
     }
     // Prints which programs are recording, each time that changes, for a minute.
     static void WatchRecording(){
