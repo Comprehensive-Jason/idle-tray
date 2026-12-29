@@ -52,10 +52,19 @@ internal sealed class DriveModule : Module {
         if(host!=null)host.Dispose();
         host=null;
     }
+    static readonly string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Google","Drive File Stream")+"\\";
+    // For its icon, which shouldn't have to wait for the first pause.
+    void FindPath(){
+        foreach(int id in Processes.Named("GoogleDriveFS.exe"))try {
+            using(var app=Process.GetProcessById(id)){
+                string path=app.MainModule.FileName;
+                if(path.StartsWith(folder,StringComparison.OrdinalIgnoreCase)){AppPath=path; return;}
+            }
+        } catch(ArgumentException){} catch(InvalidOperationException){} catch(System.ComponentModel.Win32Exception){} // It is exiting.
+    }
     // Runs before every pause, because Drive starts and stops WebView2 children while it is awake.
     void Discover(){
         Forget();
-        var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Google","Drive File Stream")+"\\";
         foreach(int id in Processes.Named("GoogleDriveFS.exe")){
             Process app;
             try {app=Process.GetProcessById(id);} catch(ArgumentException){continue;} // It exited meanwhile.
@@ -146,6 +155,7 @@ internal sealed class DriveModule : Module {
         shown=focused=IntPtr.Zero;
     }
     void Step(){
+        if(AppPath==null)FindPath();
         if(!Enabled){
             Reset("turned off"); Unwatch(); claim.Release();
             Status=new Status(Light.Off,"Off");
@@ -179,9 +189,9 @@ internal sealed class DriveModule : Module {
             new Status(Light.Awake,"Awake, pauses after "+HiddenSeconds+" s hidden");
     }
     protected override void Run(){
-        using(var timer=new Timer{Interval=2000}){
+        using(var timer=new Timer{Interval=1}){ // The first look is right away.
             timer.Tick+=delegate {
-                timer.Stop(); // Process queries can pump messages, so keep ticks from nesting.
+                timer.Stop(); timer.Interval=2000; // Process queries can pump messages, so keep ticks from nesting.
                 try {if(!stopping)Step();}
                 catch(Exception e){
                     Reset("after a problem");
