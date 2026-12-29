@@ -269,6 +269,38 @@ internal class Checks {
             Console.WriteLine("{0:HH:mm:ss}  {1,-12} {2} processes, {3} MB in RAM, {4}, {5:0.0} s CPU so far",DateTime.Now,exe,r.Processes,r.Bytes>>20,r.OnScreen?"on screen":"off screen",r.Cpu.TotalSeconds);
         }
     }
+    // Pausing without a dictation: after a start, an unlock, or a resume.
+    static void CheckRest(){
+        var c=new Cycle();
+        c.Rest(0);
+        Assert(!c.RestReady(29000,false) && c.RestReady(30000,false) && !c.RestReady(90000,false),"rests once after 30 quiet seconds");
+        c.Rest(0);
+        Assert(!c.RestReady(29000,true) && !c.RestReady(58000,false) && c.RestReady(59000,false),"use restarts the 30 seconds");
+        c.Rest(0); c.Down(false);
+        Assert(!c.RestReady(40000,false),"a dictation takes over");
+        c.Cancel(); c.Down(true,0); c.Rest(1000);
+        Assert(!c.RestReady(300000,false),"a recording from before a lock isn't paused");
+        c.Completed(301000);
+        Assert(!c.RestReady(330000,false) && c.RestReady(331000,false),"until 30 seconds after its report");
+        c.Down(false,0); c.Up(5000,1); c.Rest(6000);
+        Assert(!c.RestReady(60000,false),"nor is a transcript that was still on its way");
+        c.RestReady(604500,false);
+        Assert(!c.RestReady(605000,false) && c.RestReady(634500,false),"a report that never comes stops counting after 10 minutes");
+    }
+    // Prints which programs are recording, each time that changes, for a minute.
+    static void WatchRecording(){
+        string last=null;
+        for(var t=Stopwatch.StartNew();t.ElapsedMilliseconds<60000;Thread.Sleep(200)){
+            var ids=Audio.Active(Audio.Microphones);
+            var app=new HashSet<int>(Processes.WithWebViews("Superwhisper.exe"));
+            var names=new List<string>();
+            foreach(int id in ids)try {names.Add(Process.GetProcessById(id).ProcessName+(app.Contains(id)?" (Superwhisper)":""));} catch(ArgumentException){}
+            names.Sort();
+            string now=names.Count==0?"nothing":String.Join(", ",names.ToArray());
+            if(now!=last)Console.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff ")+"recording: "+now);
+            last=now;
+        }
+    }
     // Draws the panel to a picture file, with made-up states, without opening it.
     static void Shot(string file){
         string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -310,6 +342,7 @@ internal class Checks {
     [STAThread] static void Main(string[] args){
         if(args.Length==1 && args[0]=="--status"){PrintStatus(); return;}
         if(args.Length==1 && args[0]=="--found"){PrintFound(); return;}
+        if(args.Length==1 && args[0]=="--recording"){WatchRecording(); return;}
         if(args.Length==1 && args[0]=="--windows"){CheckWindows(); return;}
         if(args.Length==4 && args[0]=="cover"){
             var f=new Quiet(int.Parse(args[1]),int.Parse(args[2]),double.Parse(args[3],System.Globalization.CultureInfo.InvariantCulture));
@@ -358,7 +391,12 @@ internal class Checks {
         c.Cancel();c.Down(true);c.Up(0,1);
         Assert(!c.Waiting,"toggle stays awake");
         c.Down(false);c.Up(0,1);c.Completed(1);c.Ready(100,2,false);
-        Assert(!c.Ready(15000,2,true) && !c.Waiting,"unsafe cancels");
+        Assert(!c.Ready(15000,2,true) && c.Waiting && !c.Ready(24000,2,false) && c.Ready(25000,2,false),"microphone in use postpones the pause");
+        c.Down(false);c.Up(0,0);c.Completed(1);c.Ready(100,1,false);
+        Assert(c.Ready(10100,1,false),"first copy since Windows started counts");
+        c.Down(false);c.Up(0,5);c.Completed(1);c.Ready(100,0,false);
+        Assert(!c.Ready(10200,5,false) && !c.Paste,"a missing clipboard number is not a copy");
+        CheckRest();
         string name="IdleTrayCheck"+Guid.NewGuid().ToString("N");
         using(var beat=new EventWaitHandle(false,EventResetMode.AutoReset,name))
         using(var child=Child("worker "+name)){

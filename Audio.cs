@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 // Which processes are playing or recording sound right now, from the sessions behind Windows' volume mixer.
 // Adapted from RamPilot (MIT), see THIRD-PARTY-NOTICES.md.
@@ -61,13 +62,37 @@ internal static class Audio {
             return false;
         }
     }
-    public static HashSet<int> Active(){
+    static readonly object recordingGate=new object();
+    static readonly Stopwatch recordingAge=new Stopwatch();
+    static HashSet<int> recording;
+    static bool recordingLogged, asking;
+    // The processes using a microphone, or null if that isn't known (yet). Never waits: Windows can take most of a
+    // second to answer, and the caller's thread also handles the keyboard. So a call returns the last answer,
+    // and asks again in the background once that is maxAge milliseconds old.
+    public static HashSet<int> Recording(int maxAge){
+        lock(recordingGate){
+            long age=recordingAge.IsRunning ? recordingAge.ElapsedMilliseconds : long.MaxValue;
+            if(age>=maxAge && !asking){asking=true; ThreadPool.QueueUserWorkItem(delegate {Ask();});}
+            return age<maxAge+1500 ? recording : null;
+        }
+    }
+    static void Ask(){
+        HashSet<int> now=null;
+        try {now=Active(Microphones);}
+        catch(Exception e){
+            if(!recordingLogged)Log.Write("Idle Tray","can't tell which apps are recording: "+e.Message);
+            recordingLogged=true;
+        }
+        lock(recordingGate){recording=now; recordingAge.Restart(); asking=false;}
+    }
+    public const int Microphones=1, Both=2;
+    public static HashSet<int> Active(int flow=Both){
         var found=new HashSet<int>();
         var used=new List<object>();
         try {
             var all=(IDeviceEnumerator)new DeviceEnumerator(); used.Add(all);
             IDevices devices;
-            Marshal.ThrowExceptionForHR(all.EnumAudioEndpoints(2,1,out devices)); used.Add(devices); // Speakers and microphones in use.
+            Marshal.ThrowExceptionForHR(all.EnumAudioEndpoints(flow,1,out devices)); used.Add(devices); // The ones plugged in and switched on.
             uint count; devices.GetCount(out count);
             for(uint i=0;i<count;i++){
                 IDevice device; object made; ISessions sessions; int n;

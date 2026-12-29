@@ -1,5 +1,5 @@
 using System;
-
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-// Pauses Superwhisper's page after each dictation, and wakes it the moment its shortcut goes down.
+// Pauses Superwhisper's page after each dictation, and after a start, an unlock, or a resume, and wakes it the moment its shortcut goes down.
 // Attached = Superwhisper found, keyboard hook in place. When Superwhisper closes, it detaches and waits for the next start.
 internal sealed class WhisperModule : Module {
     delegate IntPtr KeyProc(int code,IntPtr message,IntPtr data);
@@ -27,6 +27,7 @@ internal sealed class WhisperModule : Module {
     readonly KeyProc key;
     readonly Baseline baseline=new Baseline();
     int sinceMeasured;
+    readonly List<string> notes=new List<string>(); // For the log. The keyboard hook has no time to write files.
     Control dispatcher;
     Timer reload;
     Target target;
@@ -77,9 +78,10 @@ internal sealed class WhisperModule : Module {
         if((vk!=0x5B && SlotDown(6,0x5B)) || (vk!=0x5C && SlotDown(7,0x5C)))m|=Mods.Meta;
         return m;
     }
+    // No window is in front while the screen is locked, or for a moment while switching windows.
     bool InApp(){
         uint id;
-        return GetWindowThreadProcessId(GetForegroundWindow(),out id)==0 || target.Owns(id);
+        return GetWindowThreadProcessId(GetForegroundWindow(),out id)!=0 && target.Owns(id);
     }
 
     void Attach(){
@@ -109,6 +111,7 @@ internal sealed class WhisperModule : Module {
         prefsWatch.EnableRaisingEvents=true;
         hook=SetWindowsHookExW(13,key,GetModuleHandleW(IntPtr.Zero),0);
         if(hook==IntPtr.Zero)throw new Win32Exception();
+        cycle.Rest(Now);
         misses=0; lastProblem=null;
         Log.Write(Name,"found Superwhisper, "+hotkeys.Summary());
     }
@@ -126,7 +129,14 @@ internal sealed class WhisperModule : Module {
         }
         target=null;
     }
-    void Wake(){if(!target.View.Wake())failed=true;}
+    void Wake(string why){
+        if(target.View.Paused)notes.Add("awake: "+why);
+        if(!target.View.Wake())failed=true;
+    }
+    void Flush(){
+        foreach(string note in notes)Log.Write(Name,note);
+        notes.Clear();
+    }
 
     void PrefsChanged(object sender,FileSystemEventArgs e){ScheduleReload();}
     void ScheduleReload(){
@@ -146,15 +156,17 @@ internal sealed class WhisperModule : Module {
         }
         if(loaded.Summary()!=hotkeys.Summary())Log.Write(Name,"shortcuts now "+loaded.Summary());
         hotkeys=loaded;
-        cycle.Cancel();
-        Wake();
+        Wake("its settings changed");
+        cycle.Rest(Now);
     }
-    // After a lock, unlock, sleep, or wake: page awake, and no pause until the next finished dictation.
-    void Power(object sender,PowerModeChangedEventArgs e){StartOver();}
-    void Session(object sender,SessionSwitchEventArgs e){StartOver();}
-    void StartOver(){
+    // After a lock, unlock, sleep, or resume: page awake, then paused again once it has been idle.
+    void Power(object sender,PowerModeChangedEventArgs e){
+        if(e.Mode!=PowerModes.StatusChange)StartOver(e.Mode.ToString()); // That one is the charger or the battery level.
+    }
+    void Session(object sender,SessionSwitchEventArgs e){StartOver(e.Reason.ToString());}
+    void StartOver(string why){
         if(stopping)return;
-        try {dispatcher.BeginInvoke(new Action(delegate {if(target!=null){cycle.Cancel(); Wake();}}));}
+        try {dispatcher.BeginInvoke(new Action(delegate {if(target!=null){Wake(why); cycle.Rest(Now);}}));}
         catch(InvalidOperationException){} // Closing.
     }
 
@@ -175,13 +187,14 @@ internal sealed class WhisperModule : Module {
                         KeyAction action=hotkeys.MatchDown(vk,ActiveModsExcluding(vk));
                         if(action==KeyAction.PushToTalkDown){
                             if(!cycle.Held){
-                                Wake();
+                                Wake("shortcut");
                                 started=DateTime.UtcNow;
-                                cycle.Down(false);
+                                cycle.Down(false,Now);
                             }
                         }else if(action==KeyAction.WakeOnly){
-                            Wake();
-                            cycle.Down(true);
+                            Wake("shortcut");
+                            started=DateTime.UtcNow;
+                            cycle.Down(true,Now);
                         }else if(action==KeyAction.Cancel){
                             if(cycle.Held || cycle.Waiting)cycle.Cancel();
                         }
@@ -194,7 +207,7 @@ internal sealed class WhisperModule : Module {
         return CallNextHookEx(IntPtr.Zero,code,message,data);
     }
     void History(object sender,FileSystemEventArgs e){
-        if(target==null || !cycle.Waiting)return;
+        if(target==null || !(cycle.Waiting || cycle.Recording))return;
         try {
             var report=new FileInfo(e.FullPath);
             var audio=new FileInfo(Path.Combine(report.DirectoryName,"Output.wav"));
@@ -203,8 +216,9 @@ internal sealed class WhisperModule : Module {
                 cycle.Completed(Now);
         }catch(IOException){cycle.Cancel();}
     }
-    void Pause(){
+    void Pause(string why){
         target.View.Pause();
+        notes.Add("paused "+why);
         if(!trimWhenPaused)return;
         long inRam,commit;
         target.View.Measure(out inRam,out commit);
@@ -255,17 +269,26 @@ internal sealed class WhisperModule : Module {
         }
         if(hotkeys.Error!=null){
             cycle.Cancel();
-            if(target.View.Paused)Wake();
+            Wake("shortcut not understood");
         }else{
-            if(!hotkeys.CanAutoPause && (cycle.Held || cycle.Waiting))cycle.Cancel();
-            if(target.View.Paused && (InApp() || target.MicBusy())){
-                cycle.Cancel();
-                Wake();
-            }else if(pauseAsked){
-                if(!cycle.Held && !cycle.Waiting && !InApp() && !target.MicBusy())Pause();
-            }else if(hotkeys.CanAutoPause && cycle.Waiting){
-                if(InApp())cycle.Cancel();
-                else if(cycle.Ready(Now,GetClipboardSequenceNumber(),target.MicBusy()))Pause();
+            if(!hotkeys.CanAutoPause && (cycle.Held || cycle.Waiting || cycle.Resting))cycle.Cancel();
+            if(target.View.Paused || pauseAsked || cycle.Waiting || cycle.Resting){
+                bool inApp=InApp();
+                bool? recording=target.Recording(target.View.Paused?2000:1000);
+                if(target.View.Paused){
+                    if(inApp || recording==true){
+                        Wake(inApp?"its window is in front":"it is recording");
+                        cycle.Cancel();
+                    }
+                }else if(pauseAsked){
+                    if(cycle.Held || cycle.Waiting || inApp || recording==true)notes.Add("not paused by hand: it is in use");
+                    else {cycle.Cancel(); Pause("by hand");}
+                }else if(cycle.Waiting){
+                    bool history=cycle.History;
+                    if(inApp){cycle.Cancel(); notes.Add("staying awake: its window is in front");}
+                    else if(cycle.Ready(Now,GetClipboardSequenceNumber(),recording==true))Pause("after a dictation");
+                    else if(!cycle.Waiting)notes.Add("staying awake: "+(history?"nothing was pasted":"no transcript")+" within 90 s");
+                }else if(cycle.RestReady(Now,inApp || recording!=false || target.JustStarted))Pause("while idle"); // Unknown counts as in use here.
             }
         }
         pauseAsked=false;
@@ -274,6 +297,7 @@ internal sealed class WhisperModule : Module {
             target.View.Paused?new Status(Light.Saving,"Paused until the next dictation"):
             cycle.Held?new Status(Light.Waiting,hotkeys.PushToTalkLabel+" held"):
             cycle.Waiting?new Status(Light.Waiting,cycle.History?(cycle.Paste?"Done, pausing in a moment":"Waiting for the text to paste"):"Waiting for the transcript"):
+            cycle.Resting?new Status(Light.Waiting,"Pausing once it is idle"):
             new Status(Light.Awake,"Awake, pauses after a dictation");
     }
     protected override void Run(){
@@ -287,7 +311,7 @@ internal sealed class WhisperModule : Module {
         using(var timer=new Timer{Interval=500}){
             timer.Tick+=delegate {
                 timer.Stop(); // Finding Superwhisper can pump messages, so keep ticks from nesting.
-                try {if(!stopping){Step(); Measure();}}
+                try {if(!stopping){Step(); Measure(); Flush();}}
                 catch(Exception e){
                     Log.Write(Name,"problem: "+e.Message);
                     Detach("started over after a problem");

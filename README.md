@@ -6,7 +6,7 @@ One tray icon for Windows 11 that stops desktop apps from holding RAM (and, for 
 
 | App | What it does | When |
 |---|---|---|
-| Superwhisper | Pauses its page and trims its RAM | 10 seconds after a push-to-talk dictation finishes |
+| Superwhisper | Pauses its page and trims its RAM | 10 seconds after a push-to-talk dictation finishes, or after 30 idle seconds following a start, an unlock, or a resume |
 | ClickUp | Trims its RAM, never pauses it | 10 seconds after it leaves the screen, then at most every 2 minutes |
 | Todoist | Trims its RAM, never pauses it | Same as ClickUp |
 | Google Drive | Pauses its window and trims its RAM; syncing carries on | After 30 seconds hidden |
@@ -70,12 +70,12 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 Then run `dist\IdleTray.exe`. It needs no administrator rights and makes no network connections. Settings are in `HKCU\Software\IdleTray`, and the log is `%LOCALAPPDATA%\IdleTray\activity.log`.
 
-`dist\Checks.exe` runs the tests. `--windows` tests the on-screen detection with real windows for 6 seconds, `--status` prints one reading of ClickUp and Todoist, `--found` prints what "Add an app" would offer and what is playing sound, and `--shot file.png` draws the panel to a picture.
+`dist\Checks.exe` runs the tests. `--windows` tests the on-screen detection with real windows for 6 seconds, `--status` prints one reading of ClickUp and Todoist, `--found` prints what "Add an app" would offer and what is playing sound, `--recording` prints which programs use the microphone for a minute, and `--shot file.png` draws the panel to a picture.
 
 ## How it stays safe
 
 - Pausing uses a Windows state handle, so Windows wakes the apps by itself if Idle Tray crashes or is ended in Task Manager.
-- Superwhisper wakes when its shortcut goes down, before it handles the key. It stays awake while it has the focus, uses the microphone, or hasn't clearly finished a dictation. The keyboard hook only looks for Superwhisper's own shortcuts and is removed while its switch is off.
+- Superwhisper wakes when its shortcut goes down, before it handles the key. It stays awake while it has the focus, records, or hasn't clearly finished a dictation. The log says why it was paused or woken each time. The keyboard hook only looks for Superwhisper's own shortcuts and is removed while its switch is off.
 - Google Drive wakes when one of its windows appears or the hidden-icons flyout opens. If Drive opens a window by itself, it can hang for 6 to 9 seconds before Idle Tray notices and wakes it.
 - Each app has its own thread, so a slow check of one never delays waking another.
 - It won't manage an app while the older separate WhisperIdle, DriveIdle, or ClickUpIdle is running.
