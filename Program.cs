@@ -12,6 +12,7 @@ internal sealed class Program : ApplicationContext {
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
     readonly List<Module> modules;
     readonly WhisperModule whisper;
+    readonly Overview overview;
     readonly NotifyIcon tray=new NotifyIcon();
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=500};
     readonly EventWaitHandle show, quit;
@@ -33,7 +34,8 @@ internal sealed class Program : ApplicationContext {
         };
         modules.AddRange(AddedApp.Load(Taken()).ToArray());
         string saved=Settings.Read(Settings.TrayModule,whisper.Id);
-        chosen=modules.Find(m=>m.Id==saved) ?? whisper;
+        overview=new Overview(modules);
+        chosen=saved==overview.Id ? overview : modules.Find(m=>m.Id==saved) ?? whisper;
         tray.ContextMenuStrip=menu;
         tray.MouseClick+=(o,e)=>{if(e.Button==MouseButtons.Left)Toggle();};
         menu.Opening+=(o,e)=>{FillMenu(); e.Cancel=false;};
@@ -53,7 +55,7 @@ internal sealed class Program : ApplicationContext {
     void Open(){Open(Cursor.Position,false);}
     void Open(Point at,bool last){
         if(panel!=null){panel.Activate(); return;}
-        var made=panel=new Panel(modules,()=>chosen,Choose,Warn,Add,Remove,new Theme(),at,Screen.FromPoint(at).WorkingArea);
+        var made=panel=new Panel(modules,overview,()=>chosen,Choose,Warn,Add,Remove,new Theme(),at,Screen.FromPoint(at).WorkingArea);
         panel.FormClosed+=delegate {if(panel==made)panel=null; closedAt=Environment.TickCount;};
         panel.Show();
         panel.Activate();
@@ -88,6 +90,7 @@ internal sealed class Program : ApplicationContext {
     }
     void Choose(Module m){chosen=m; if(!Settings.Write(Settings.TrayModule,m.Id))Warn("the tray icon"); Refresh();}
     void Refresh(){
+        if(chosen==overview)overview.Update();
         var status=chosen.Status;
         if(status==drawn && chosen==drawnFor && chosen.AppPath==drawnPath)return;
         // A new size in MB alone needs no new picture.

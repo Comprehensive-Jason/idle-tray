@@ -220,6 +220,17 @@ internal class Checks {
         public Fake(string id,string name,Light light,string text,string path,long saved=0):base(id,name,"fake.exe"){Status=new Status(light,text); AppPath=path; Saved=saved;}
         protected override void Run(){} protected override void Poke(){} public override void RequestStop(){}
     }
+    static void CheckOverview(){
+        var list=new List<Module>{new Fake("a","One",Light.Saving,"Off screen",null)};
+        var o=new Overview(list);
+        Assert(o.Status.Light==Light.Awake,"nothing saved is not a saving");
+        list.Add(new Fake("b","Two",Light.Saving,"Off screen",null,900L<<20)); o.Update();
+        Assert(o.Status.Light==Light.Saving && o.Status.Text.StartsWith("Saving about "),"savings are added up");
+        var before=o.Status; o.Update();
+        Assert(o.Status==before,"no change, no new status");
+        list.Add(new Fake("c","Three",Light.Problem,"Broken",null)); o.Update();
+        Assert(o.Status.Light==Light.Problem && o.Status.Text=="Three: Broken","a problem in any app shows");
+    }
     // One reading of ClickUp and Todoist, as the trim modules see them.
     static void PrintStatus(){
         foreach(var exe in new[]{"ClickUp.exe","Todoist.exe"}){
@@ -241,8 +252,9 @@ internal class Checks {
             g.Clear(Color.Gray);
             var many=new List<Module>(list);
             for(int i=1;i<=6;i++)many.Add(new Fake("m"+i,"Another program "+i,Light.Awake,"On screen, 300 MB",null));
-            // The usual few apps, then more than fit.
-            for(int i=0;i<2;i++)using(var p=new Panel(i==0?list:many,()=>list[1],m=>{},w=>{},c=>{},a=>{},new Theme(i==0),Cursor.Position,new Rectangle(0,0,1920,1020))){
+            var few=new Overview(new List<Module>{list[0],list[1]}); var lots=new Overview(many);
+            // The usual few apps, then more than fit, with Idle Tray itself in the tray icon.
+            for(int i=0;i<2;i++)using(var p=new Panel(i==0?list:many,i==0?few:lots,()=>i==0?list[1]:lots,m=>{},w=>{},c=>{},a=>{},new Theme(i==0),Cursor.Position,new Rectangle(0,0,1920,1020))){
                 p.Location=new Point(-9000,-9000); p.Show(); // Off every screen, so the switches exist to be drawn.
                 ((Switch)p.List.Controls[3].Controls[0]).Checked=false;
                 if(i==1)p.ShowLast();
@@ -252,6 +264,10 @@ internal class Checks {
             g.FillRectangle(Brushes.Black,0,670,1100,45); g.FillRectangle(Brushes.WhiteSmoke,0,715,1100,45);
             foreach(Light light in Enum.GetValues(typeof(Light)))foreach(var m in list){
                 IntPtr h; var icon=Icons.Badge(new Fake(m.Id,m.Name,light,"",m.AppPath),out h);
+                g.DrawIcon(icon,x,676); g.DrawIcon(icon,x,721); Icons.Release(icon,h); x+=40;
+            }
+            foreach(var o in new[]{few,lots}){
+                IntPtr h; var icon=Icons.Badge(o,out h); // Idle Tray itself: all well, then with a problem.
                 g.DrawIcon(icon,x,676); g.DrawIcon(icon,x,721); Icons.Release(icon,h); x+=40;
             }
             all.Save(file);
@@ -293,6 +309,7 @@ internal class Checks {
         CheckRestart();
         CheckSavings();
         CheckAdding();
+        CheckOverview();
         c.Down(false);c.Down(false);c.Completed(5);
         Assert(c.Held && !c.Ready(60000,2,false),"held and repeat");
         c.Up(0,1);

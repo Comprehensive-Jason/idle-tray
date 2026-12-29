@@ -51,6 +51,29 @@ internal abstract class Module {
     public abstract void RequestStop();   // Undo everything and end the thread.
 }
 
+// Idle Tray itself, as a choice for the tray icon: every app together. It has no thread; Update is called on the panel's thread.
+internal sealed class Overview : Module {
+    readonly IList<Module> modules;
+    public Overview(IList<Module> modules):base("IdleTray","Idle Tray","IdleTray.exe"){
+        this.modules=modules; AppPath=Application.ExecutablePath; Update();
+    }
+    public void Update(){
+        long saved=0;
+        string problem=null;
+        foreach(var m in modules){
+            saved+=m.Saved;
+            var status=m.Status;
+            if(problem==null && status.Light==Light.Problem)problem=m.Name+": "+status.Text;
+        }
+        long mb=Compressed.Shared.Net(saved)>>20;
+        var now=problem!=null ? new Status(Light.Problem,problem) :
+            mb<10 ? new Status(Light.Awake,"Nothing to save right now") :
+            new Status(Light.Saving,"Saving about "+(mb<1000 ? (mb/10*10)+" MB" : (mb/1024.0).ToString("0.0")+" GB")+" of RAM");
+        if(now.Text!=Status.Text || now.Light!=Status.Light)Status=now;
+    }
+    protected override void Run(){} protected override void Poke(){} public override void RequestStop(){}
+}
+
 // The separate WhisperIdle, DriveIdle, and ClickUpIdle programs each hold a named mutex. Holding the same one means
 // an old copy and this program never manage the same app at once, whichever starts first.
 internal sealed class Claim {

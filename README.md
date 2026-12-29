@@ -30,10 +30,10 @@ An update closes Idle Tray (which wakes every app), then starts it again. Uninst
 
 ## Use
 
-- **Left-click the tray icon** for the panel: a switch and a live status for each app. Click an app's row to show its status in the tray icon (Superwhisper's at first).
+- **Left-click the tray icon** for the panel: a switch and a live status for each app. Click an app's row to show its status in the tray icon (Superwhisper's at first), or the top row for Idle Tray's own logo, with the total saving when you point at it.
 - **Add an app** in the panel lists your running programs that have a window and more than 150 MB of memory, with the ones using the most RAM first. Pick one to trim it like ClickUp. The same menu removes it again. A long list scrolls.
 - **Right-click** to pause Superwhisper now, to start Idle Tray at sign-in, to open the log, or to exit. Exiting wakes everything.
-- **Icon colors:** green = awake, amber = waiting, blue with pause bars = paused or trimmed, gray = off or not running, red = a problem (point at the icon to read it).
+- **Icon colors:** green = awake, amber = waiting, blue with pause bars = paused or trimmed, gray = off or not running, red = a problem (point at the icon to read it). Idle Tray's own logo stays plain, and gets a red dot if any app has a problem. An app that hasn't been seen running yet shows that logo with its own dot.
 - Running `IdleTray.exe` again opens the panel; `IdleTray.exe --quit` exits.
 
 If one of the apps misbehaves, turn off its switch first. That undoes everything within 2 seconds.

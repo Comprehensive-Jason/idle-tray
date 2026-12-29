@@ -41,10 +41,16 @@ internal static class Icons {
         try {using(var img=Image.FromFile(p))return new Bitmap(img);} catch(Exception){return null;}
     }
     // Superwhisper's plain logo is drawn in the state's color. Other apps keep their own icon and get a colored corner dot.
-    // Both show pause bars while the app is paused or trimmed.
+    // Both show pause bars while the app is paused or trimmed. An app not seen yet borrows Idle Tray's logo.
+    // Idle Tray's own choice is the plain logo, at the taskbar's size so the face stays sharp, with a red dot if an app has a problem.
     public static Icon Badge(Module m,out IntPtr handle){
-        const int sz=32;
         var status=m.Status;
+        bool plain=m is Overview && status.Light!=Light.Problem;
+        int sz=plain ? System.Windows.Forms.SystemInformation.SmallIconSize.Width : 32;
+        if(plain){
+            var logo=ForApp(m.AppPath,sz);
+            if(logo!=null){handle=logo.GetHicon(); return Icon.FromHandle(handle);}
+        }
         var fill=ColorOf(status.Light);
         bool dim=status.Light==Light.Off || status.Light==Light.Absent;
         using(var bmp=new Bitmap(sz,sz,PixelFormat.Format32bppArgb))
@@ -54,7 +60,7 @@ internal static class Icons {
             g.PixelOffsetMode=PixelOffsetMode.HighQuality;
             bool tinted=false;
             using(var mask=m is WhisperModule ? SuperwhisperMask(m.AppPath) : null){
-                var app=mask==null ? ForApp(m.AppPath,sz) : null;
+                var app=mask==null ? ForApp(m.AppPath,sz) ?? ForApp(System.Windows.Forms.Application.ExecutablePath,sz) : null;
                 if(mask!=null){
                     tinted=true;
                     Draw(g,mask,new ColorMatrix(new float[][]{
@@ -64,9 +70,6 @@ internal static class Icons {
                     float r=0.30f, gr=0.59f, b=0.11f; // Gray and fainter while off.
                     Draw(g,app,dim ? new ColorMatrix(new float[][]{
                         new float[]{r,r,r,0,0}, new float[]{gr,gr,gr,0,0}, new float[]{b,b,b,0,0}, new float[]{0,0,0,0.6f,0}, new float[]{0,0,0,0,1}}) : new ColorMatrix());
-                } else {
-                    tinted=true;
-                    using(var pen=new Pen(fill,5f){LineJoin=LineJoin.Round})g.DrawPolygon(pen,new PointF[]{new PointF(16f,4f),new PointF(28f,26f),new PointF(4f,26f)});
                 }
             }
             if(status.Light==Light.Saving){

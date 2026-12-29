@@ -36,16 +36,15 @@ internal sealed class Theme {
 // A check box drawn as a Windows 11 switch, so the keyboard and screen readers work as usual.
 internal sealed class Switch : CheckBox {
     readonly Theme theme; readonly float s;
-    public Color Behind; // The color of the row under it.
     public Switch(Theme theme,float s){
-        Behind=theme.Back;
+        BackColor=theme.Back; // Row changes it to match itself.
         this.theme=theme; this.s=s;
         SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
         AutoSize=false; Size=new Size((int)(46*s),(int)(26*s)); Cursor=Cursors.Hand;
     }
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;
-        g.Clear(Behind);
+        g.Clear(BackColor);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         float w=40*s, h=20*s, x=(Width-w)/2, y=(Height-h)/2, k=(Checked?12:10)*s;
         using(var pill=Pill(x,y,w,h)){
@@ -67,14 +66,14 @@ internal sealed class Switch : CheckBox {
 internal sealed class Picker : Button {
     readonly Theme theme; readonly float s; bool over;
     public Picker(Theme theme,float s){
-        this.theme=theme; this.s=s; Cursor=Cursors.Hand;
+        this.theme=theme; this.s=s; Cursor=Cursors.Hand; BackColor=theme.Back; // Row changes it to match itself.
         SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
     }
     protected override void OnMouseEnter(EventArgs e){over=true; Invalidate(); base.OnMouseEnter(e);}
     protected override void OnMouseLeave(EventArgs e){over=false; Invalidate(); base.OnMouseLeave(e);}
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;
-        g.Clear(theme.Back);
+        g.Clear(BackColor);
         g.SmoothingMode=SmoothingMode.AntiAlias;
         using(var p=Card(0,0,Width-1,Height-1,8*s)){
             using(var b=new SolidBrush(over?theme.Hover:theme.Card))g.FillPath(b,p);
@@ -91,13 +90,13 @@ internal sealed class Picker : Button {
     }
 }
 
-// One app: its icon, name, and status. Clicking it puts that app in the tray icon, so it is a radio button drawn as a row.
+// One app, or Idle Tray itself at the top: its icon, name, and status. Clicking it puts that app in the tray icon, so it is a radio button drawn as a row.
 internal sealed class Row : RadioButton {
-    readonly Module module; readonly Theme theme; readonly float s; readonly Font small; readonly Switch onOff;
+    readonly Module module; readonly Theme theme; readonly float s; readonly Font small; readonly Control aside; // The switch or button on its right.
     bool over; string shown;
-    public Row(Module module,Theme theme,float s,Font name,Font small,Switch onOff){
-        this.module=module; this.theme=theme; this.s=s; this.small=small; this.onOff=onOff;
-        Font=name; AutoSize=false; Cursor=Cursors.Hand; AccessibleName="Show "+module.Name+" in the tray icon"; Controls.Add(onOff);
+    public Row(Module module,Theme theme,float s,Font name,Font small,Control aside){
+        this.module=module; this.theme=theme; this.s=s; this.small=small; this.aside=aside;
+        Font=name; AutoSize=false; Cursor=Cursors.Hand; AccessibleName="Show "+module.Name+" in the tray icon";
         SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw,true);
     }
     int S(int v){return (int)Math.Round(v*s);}
@@ -117,13 +116,13 @@ internal sealed class Row : RadioButton {
         g.InterpolationMode=InterpolationMode.HighQualityBicubic;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         var back=over?theme.Hover:Checked?theme.Card:theme.Back;
-        if(onOff.Behind!=back){onOff.Behind=back; onOff.Invalidate();}
+        if(aside.BackColor!=back)aside.BackColor=back;
         bool ring=Focused && ShowFocusCues;
         using(var p=Picker.Card(S(8),S(2),Width-2*S(8),Height-2*S(2),8*s)){
             using(var b=new SolidBrush(back))g.FillPath(b,p);
             if(Checked || ring)using(var pen=new Pen(ring?theme.Text:theme.Line,s))g.DrawPath(pen,p);
         }
-        int pad=S(20), icon=S(28), left=pad+icon+S(14), right=onOff.Left-S(10);
+        int pad=S(20), icon=S(28), left=pad+icon+S(14), right=aside.Left-S(10);
         if(Checked)using(var b=new SolidBrush(theme.Accent))using(var bar=Picker.Card(S(9),Height/2-S(9),S(3),S(18),3*s))g.FillPath(b,bar);
         var image=Icons.ForApp(module.AppPath,icon);
         if(image!=null)g.DrawImage(image,pad,(Height-icon)/2,icon,icon);
@@ -146,7 +145,7 @@ internal sealed class Row : RadioButton {
 internal sealed class RowList : ScrollableControl {
     [DllImport("uxtheme.dll",CharSet=CharSet.Unicode)] static extern int SetWindowTheme(IntPtr w,string app,string ids);
     readonly bool dark;
-    public RowList(Theme theme){dark=theme.Dark; BackColor=theme.Back; DoubleBuffered=true;}
+    public RowList(Theme theme){dark=theme.Dark; BackColor=theme.Back; DoubleBuffered=true; TabStop=false;} // Tab goes straight to the rows.
     protected override void OnHandleCreated(EventArgs e){
         base.OnHandleCreated(e);
         SetWindowTheme(Handle,dark?"DarkMode_Explorer":"Explorer",null); // For the scroll bar.
@@ -180,18 +179,18 @@ internal sealed class Panel : Form {
     [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point p,uint flags);
     [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor,int type,out uint x,out uint y);
     readonly IList<Module> modules;
+    readonly Overview overview;
     public readonly Point At; // Where the mouse was, so the panel can be opened again in the same place.
     readonly Theme theme;
     readonly float s;
     readonly Font title, name, small;
     readonly List<Row> rows=new List<Row>();
+    readonly Row header;
     public readonly RowList List;
     readonly Timer refresh=new Timer{Interval=500};
-    readonly int pad;
     ContextMenuStrip menu;
-    string shown="";
-    public Panel(IList<Module> modules,Func<Module> chosen,Action<Module> choose,Action<string> warn,Action<Candidate> add,Action<AddedApp> remove,Theme theme,Point at,Rectangle area){
-        this.modules=modules; this.theme=theme;
+    public Panel(IList<Module> modules,Overview overview,Func<Module> chosen,Action<Module> choose,Action<string> warn,Action<Candidate> add,Action<AddedApp> remove,Theme theme,Point at,Rectangle area){
+        this.modules=modules; this.overview=overview; this.theme=theme;
         At=at;
         uint dx,dy;
         s=GetDpiForMonitor(MonitorFromPoint(at,2),0,out dx,out dy)==0 ? dx/96f : 1f;
@@ -200,7 +199,6 @@ internal sealed class Panel : Form {
         title=new Font(family,15*s,FontStyle.Bold,GraphicsUnit.Pixel);
         name=new Font(family,14*s,FontStyle.Regular,GraphicsUnit.Pixel);
         small=new Font(family,12*s,FontStyle.Regular,GraphicsUnit.Pixel);
-        pad=S(20);
         int top=S(64), row=S(60);
         AutoScaleMode=AutoScaleMode.None;
         FormBorderStyle=FormBorderStyle.None;
@@ -210,7 +208,7 @@ internal sealed class Panel : Form {
         // At most about 60% of the screen's height. Half a row at the bottom shows that there is more to scroll to.
         int most=Math.Max(2,(int)((area.Height*0.6-top-S(10))/row-0.5));
         bool scrolls=modules.Count>most;
-        List=new RowList(theme){Location=new Point(0,top),Size=new Size(S(380),scrolls?most*row+row/2:row*modules.Count),TabIndex=1};
+        List=new RowList(theme){Location=new Point(0,top),Size=new Size(S(380),scrolls?most*row+row/2:row*modules.Count),TabIndex=2};
         ClientSize=new Size(S(380),top+List.Height+S(10));
         int wide=List.Width-(scrolls?SystemInformation.VerticalScrollBarWidth:0);
         for(int i=0;i<modules.Count;i++){
@@ -219,14 +217,15 @@ internal sealed class Panel : Form {
             sw.Location=new Point(wide-(scrolls?S(14):S(17))-sw.Width,(row-sw.Height)/2);
             sw.CheckedChanged+=delegate {if(!m.SetEnabled(sw.Checked))warn(m.Name);};
             var r=new Row(m,theme,s,name,small,sw){Checked=m==chosen(),Bounds=new Rectangle(0,i*row,wide,row),TabIndex=i};
-            r.CheckedChanged+=delegate {if(r.Checked)choose(m);};
+            r.Controls.Add(sw);
+            r.CheckedChanged+=delegate {if(r.Checked){header.Checked=false; header.TabStop=true; choose(m);}};
             List.Controls.Add(r);
             rows.Add(r);
         }
         List.AutoScroll=true;
         Controls.Add(List);
-        var adder=new Picker(theme,s){Font=small,Text="Add an app",AccessibleName="Add or remove an app",Size=new Size(S(112),S(32)),TabIndex=0};
-        adder.Location=new Point(Width-pad-adder.Width,S(16));
+        var adder=new Picker(theme,s){Font=small,Text="Add an app",AccessibleName="Add or remove an app",Size=new Size(S(104),S(32)),TabIndex=0};
+        adder.Location=new Point(Width-S(17)-adder.Width,S(16));
         adder.Click+=delegate {
             NewMenu();
             FillAdder(add,remove);
@@ -234,6 +233,19 @@ internal sealed class Panel : Form {
             menu.Show(adder,new Point(adder.Width,adder.Height+S(4)),ToolStripDropDownDirection.BelowLeft);
         };
         Controls.Add(adder);
+        // Not in the list, so it stays in view, and so the two sides have to untick each other. The button sits on top of it
+        // instead of inside it: it gets the focus when the panel opens, and a radio button ticks itself when something inside it does.
+        overview.Update();
+        header=new Row(overview,theme,s,title,small,adder){Checked=chosen()==overview,Bounds=new Rectangle(0,S(2),Width,row),TabIndex=1};
+        header.CheckedChanged+=delegate {
+            if(!header.Checked)return;
+            foreach(var r in rows)r.Checked=false;
+            rows[0].TabStop=true; // Otherwise Tab would skip a list with nothing ticked.
+            choose(overview);
+        };
+        Controls.Add(header);
+        header.TabStop=true;
+        if(header.Checked)rows[0].TabStop=true;
         int x=Math.Max(area.Left+S(12),Math.Min(at.X-Width/2,area.Right-Width-S(12)));
         Location=new Point(x,area.Bottom-Height-S(12));
         refresh.Tick+=delegate {Changed();};
@@ -263,20 +275,11 @@ internal sealed class Panel : Form {
             menu.Items.Add(item);
         }
     }
-    string Savings(){
-        long saved=0;
-        foreach(var m in modules)saved+=m.Saved;
-        long mb=Compressed.Shared.Net(saved)>>20;
-        if(mb<10)return "Nothing to save right now";
-        return "Saving about "+(mb<1000 ? (mb/10*10)+" MB" : (mb/1024.0).ToString("0.0")+" GB")+" of RAM";
-    }
     int S(int v){return (int)Math.Round(v*s);}
     void Changed(){
         foreach(var r in rows)r.Changed();
-        string now=Savings();
-        if(now==shown)return;
-        shown=now;
-        Invalidate();
+        overview.Update();
+        header.Changed();
     }
     // Scrolls to the app added last.
     public void ShowLast(){List.ScrollControlIntoView(rows[rows.Count-1]);}
@@ -289,15 +292,6 @@ internal sealed class Panel : Form {
     }
     protected override void OnDeactivate(EventArgs e){base.OnDeactivate(e); Close();}
     protected override void OnKeyDown(KeyEventArgs e){if(e.KeyCode==Keys.Escape)Close(); base.OnKeyDown(e);}
-    protected override void OnPaint(PaintEventArgs e){
-        var g=e.Graphics;
-        g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-        const TextFormatFlags one=TextFormatFlags.Left|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.VerticalCenter;
-        var logo=Icons.ForApp(Application.ExecutablePath,S(24));
-        if(logo!=null)g.DrawImage(logo,pad+S(2),S(20),S(24),S(24)); // Centered above the apps' icons.
-        TextRenderer.DrawText(g,"Idle Tray",title,new Rectangle(pad+S(42),S(11),S(170),S(24)),theme.Text,one);
-        TextRenderer.DrawText(g,Savings(),small,new Rectangle(pad+S(42),S(34),Width-2*pad-S(42)-S(118),S(18)),theme.Dim,one);
-    }
     protected override void Dispose(bool disposing){
         if(disposing){refresh.Dispose(); if(menu!=null)menu.Dispose(); title.Dispose(); name.Dispose(); small.Dispose();}
         base.Dispose(disposing);
