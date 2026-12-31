@@ -2,15 +2,19 @@
 // Times are monotonic milliseconds. No dictation content enters this class.
 internal sealed class Cycle {
     const long AfterDictation = 10000, AfterRest = 30000, GiveUp = 90000, ReportLimit = 600000, OldestAnswer = 3000;
+    // Every 5 minutes Superwhisper sends its page the list of installed apps, icons included. A paused page can't take it,
+    // so each copy stays in the memory of WebView's browser process until the page runs.
+    const long AfterCatchUp = 10000;
+    public const long CatchUpEvery = 900000;
     public const long AfterStart = 90000; // A transcript may have been on its way already, and the longest take about 50 seconds.
-    public bool Held, Waiting, History, Paste, Resting;
+    public bool Held, Waiting, History, Paste, Resting, CatchingUp;
     long released, quiet, recordingAt, reported, notBefore;
     bool recording; // There is a recording whose report hasn't come yet. Outlives Cancel.
     bool tail;      // Superwhisper keeps the microphone for some seconds after the report. That isn't a new recording.
     uint baseline;
     public bool Recording { get { return recording; } }
     public bool Listening { get { return recording || tail; } } // Whether Listen needs to be told about the microphone.
-    public void Cancel() { Held = Waiting = History = Paste = Resting = false; }
+    public void Cancel() { Held = Waiting = History = Paste = Resting = CatchingUp = false; }
     public void Forget() { Cancel(); recording = tail = false; } // Superwhisper closed, or its switch is off.
     // What the microphone is doing. A report that never comes (cancelled, or no words) stops counting 10 minutes
     // after the microphone was last in use.
@@ -63,6 +67,12 @@ internal sealed class Cycle {
         Resting = true;
         quiet = now;
         if (now + atLeast > notBefore) notBefore = now + atLeast;
+    }
+    // Awake only to work through what piled up. Any use in the meantime makes it wait the full 30 seconds.
+    public void CatchUp(long now) {
+        Cancel();
+        Resting = CatchingUp = true;
+        quiet = now - (AfterRest - AfterCatchUp);
     }
     public bool RestReady(long now, bool inUse) {
         if (!Resting) return false;

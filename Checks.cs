@@ -306,6 +306,12 @@ internal class Checks {
         Assert(!c.Ready(30000,2,false),"an earlier dictation doesn't pause a newer recording");
         c.Completed(31000);
         Assert(!c.Ready(40000,2,false) && c.Ready(41000,2,false),"until its report");
+        c=new Cycle(); c.CatchUp(100000);
+        Assert(c.CatchingUp && !c.RestReady(109000,false) && c.RestReady(110000,false) && !c.CatchingUp,"catching up takes 10 seconds");
+        c.CatchUp(100000);
+        Assert(!c.RestReady(105000,true) && !c.RestReady(134000,false) && c.RestReady(135000,false),"use while catching up waits the full 30");
+        c.CatchUp(100000); c.Down(false,101000);
+        Assert(!c.CatchingUp && !c.RestReady(200000,false),"a dictation takes over from catching up");
         c=new Cycle(); c.Rest(0,90000); c.RestReady(20000,false); c.Rest(40000);
         Assert(!c.RestReady(89000,false) && c.RestReady(90000,false),"waits longer after a start, even with a lock in between");
     }
@@ -327,7 +333,7 @@ internal class Checks {
     static void Shot(string file){
         string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var list=new List<Module>{
-            new Fake("a","Superwhisper",Light.Saving,"Paused until the next dictation",local+@"\superwhisper\Superwhisper.exe"),
+            new Fake("a","Superwhisper",Light.Saving,"Paused",local+@"\superwhisper\Superwhisper.exe"),
             new Fake("b","ClickUp",Light.Saving,"Off screen, 84 MB (was 541 MB)",local+@"\Programs\desktop\ClickUp.exe",457L<<20),
             new Fake("c","Todoist",Light.Problem,"Can't read it: Access is denied, and so on until the text runs out",local+@"\Programs\todoist\Todoist.exe"),
             new Fake("d","Google Drive",Light.Absent,"Not running",null)};
