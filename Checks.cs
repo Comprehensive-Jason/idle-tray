@@ -333,7 +333,7 @@ internal class Checks {
     static void Shot(string file){
         string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var list=new List<Module>{
-            new Fake("a","Superwhisper",Light.Saving,"Paused until the next dictation",local+@"\superwhisper\Superwhisper.exe"),
+            new Fake("a","Superwhisper",Light.Saving,"Paused",local+@"\superwhisper\Superwhisper.exe"),
             new Fake("b","ClickUp",Light.Saving,"Off screen, 84 MB (was 541 MB)",local+@"\Programs\desktop\ClickUp.exe",457L<<20),
             new Fake("c","Todoist",Light.Problem,"Can't read it: Access is denied, and so on until the text runs out",local+@"\Programs\todoist\Todoist.exe"),
             new Fake("d","Google Drive",Light.Absent,"Not running",null)};

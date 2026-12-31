@@ -284,6 +284,7 @@ internal sealed class WhisperModule : Module {
                 bool inApp=InApp();
                 bool? recording=target.Recording(target.View.Paused?2000:1000);
                 cycle.Listen(Now,recording);
+                if(inApp || recording==true)cycle.CatchingUp=false; // In use now, so it waits like after any other use.
                 bool wait=false, catchingUp=cycle.CatchingUp;
                 if(target.View.Paused){
                     if(inApp || recording==true){
@@ -308,9 +309,9 @@ internal sealed class WhisperModule : Module {
         }
         pauseAsked=false; pauseTries=0;
         Status=hotkeys.Error!=null?new Status(Light.Problem,"Shortcut not understood, staying awake"):
-            cycle.CatchingUp?new Status(Light.Saving,"Awake for a moment, to free memory"):
+            cycle.CatchingUp?new Status(Light.Waiting,"Awake for a moment, to free memory"):
             !hotkeys.CanAutoPause?new Status(Light.Awake,"Push to talk is off, staying awake"):
-            target.View.Paused?new Status(Light.Saving,"Paused until the next dictation"):
+            target.View.Paused?new Status(Light.Saving,"Paused"):
             cycle.Held?new Status(Light.Waiting,hotkeys.PushToTalkLabel+" held"):
             cycle.Waiting?new Status(Light.Waiting,cycle.History?(cycle.Paste?"Done, pausing in a moment":"Waiting for the text to paste"):"Waiting for the transcript"):
             cycle.Resting?new Status(Light.Waiting,"Pausing once it is idle"):
