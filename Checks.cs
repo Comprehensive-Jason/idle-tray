@@ -306,6 +306,12 @@ internal class Checks {
         Assert(!c.Ready(30000,2,false),"an earlier dictation doesn't pause a newer recording");
         c.Completed(31000);
         Assert(!c.Ready(40000,2,false) && c.Ready(41000,2,false),"until its report");
+        c=new Cycle(); c.CatchUp(100000);
+        Assert(c.CatchingUp && !c.RestReady(109000,false) && c.RestReady(110000,false) && !c.CatchingUp,"catching up takes 10 seconds");
+        c.CatchUp(100000);
+        Assert(!c.RestReady(105000,true) && !c.RestReady(134000,false) && c.RestReady(135000,false),"use while catching up waits the full 30");
+        c.CatchUp(100000); c.Down(false,101000);
+        Assert(!c.CatchingUp && !c.RestReady(200000,false),"a dictation takes over from catching up");
         c=new Cycle(); c.Rest(0,90000); c.RestReady(20000,false); c.Rest(40000);
         Assert(!c.RestReady(89000,false) && c.RestReady(90000,false),"waits longer after a start, even with a lock in between");
     }

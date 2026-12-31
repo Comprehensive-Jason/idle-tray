@@ -44,6 +44,7 @@ internal sealed class WhisperModule : Module {
     string lastProblem;
     volatile bool stopping, pauseAsked;
     int pauseTries;
+    long pausedAt;
     volatile bool trimWhenPaused=Settings.Read(Settings.TrimWhenPaused,true);
 
     public WhisperModule():base("Whisper","Superwhisper","Superwhisper.exe"){key=OnKey;}
@@ -223,6 +224,7 @@ internal sealed class WhisperModule : Module {
     }
     void Pause(string why){
         target.View.Pause();
+        pausedAt=Now;
         notes.Add("paused "+why);
         if(!trimWhenPaused)return;
         long inRam,commit;
@@ -277,16 +279,19 @@ internal sealed class WhisperModule : Module {
             cycle.Cancel();
             Wake("shortcut not understood");
         }else{
-            if(!hotkeys.CanAutoPause && (cycle.Held || cycle.Waiting || cycle.Resting))cycle.Cancel();
+            if(!hotkeys.CanAutoPause && (cycle.Held || cycle.Waiting || (cycle.Resting && !cycle.CatchingUp)))cycle.Cancel();
             if(target.View.Paused || pauseAsked || cycle.Waiting || cycle.Resting || cycle.Listening){
                 bool inApp=InApp();
                 bool? recording=target.Recording(target.View.Paused?2000:1000);
                 cycle.Listen(Now,recording);
-                bool wait=false;
+                bool wait=false, catchingUp=cycle.CatchingUp;
                 if(target.View.Paused){
                     if(inApp || recording==true){
                         Wake(inApp?"its window is in front":"it is recording");
                         cycle.Cancel();
+                    }else if(Now-pausedAt>=Cycle.CatchUpEvery){
+                        Wake("to catch up");
+                        cycle.CatchUp(Now);
                     }
                 }else if(pauseAsked){
                     if(recording==null && ++pauseTries<6)wait=true; // The answer comes from the background.
@@ -297,12 +302,13 @@ internal sealed class WhisperModule : Module {
                     if(inApp){cycle.Cancel(); notes.Add("staying awake: its window is in front");}
                     else if(cycle.Ready(Now,GetClipboardSequenceNumber(),recording==true))Pause("after a dictation");
                     else if(!cycle.Waiting)notes.Add("staying awake: "+(history?"nothing was pasted":"no transcript")+" within 90 s");
-                }else if(cycle.RestReady(Now,inApp || recording!=false || target.JustStarted))Pause("while idle"); // Unknown counts as in use here.
+                }else if(cycle.RestReady(Now,inApp || recording!=false || target.JustStarted))Pause(catchingUp?"after catching up":"while idle"); // Unknown counts as in use here.
                 if(wait)return;
             }
         }
         pauseAsked=false; pauseTries=0;
         Status=hotkeys.Error!=null?new Status(Light.Problem,"Shortcut not understood, staying awake"):
+            cycle.CatchingUp?new Status(Light.Saving,"Awake for a moment, to free memory"):
             !hotkeys.CanAutoPause?new Status(Light.Awake,"Push to talk is off, staying awake"):
             target.View.Paused?new Status(Light.Saving,"Paused until the next dictation"):
             cycle.Held?new Status(Light.Waiting,hotkeys.PushToTalkLabel+" held"):
