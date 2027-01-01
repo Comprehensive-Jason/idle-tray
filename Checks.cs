@@ -312,6 +312,8 @@ internal class Checks {
         Assert(!c.RestReady(105000,true) && !c.RestReady(134000,false) && c.RestReady(135000,false),"use while catching up waits the full 30");
         c.CatchUp(100000); c.Down(false,101000);
         Assert(!c.CatchingUp && !c.RestReady(200000,false),"a dictation takes over from catching up");
+        Assert(!Cycle.ListNear(294999) && Cycle.ListNear(295000) && Cycle.ListNear(314999) && !Cycle.ListNear(315000),"awake from 5 seconds before the list of apps is due, until it is 15 late");
+        Assert(Cycle.ListNear(0) && Cycle.ListNear(2999) && !Cycle.ListNear(3000) && !Cycle.ListNear(-1),"and for 3 seconds after it came");
         c=new Cycle(); c.Rest(0,90000); c.RestReady(20000,false); c.Rest(40000);
         Assert(!c.RestReady(89000,false) && c.RestReady(90000,false),"waits longer after a start, even with a lock in between");
     }

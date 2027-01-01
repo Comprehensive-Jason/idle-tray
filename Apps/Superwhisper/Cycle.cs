@@ -2,10 +2,12 @@
 // Times are monotonic milliseconds. No dictation content enters this class.
 internal sealed class Cycle {
     const long AfterDictation = 10000, AfterRest = 30000, GiveUp = 90000, ReportLimit = 600000, OldestAnswer = 3000;
-    // Every 5 minutes Superwhisper sends its page the list of installed apps, icons included. A paused page can't take it,
-    // so each copy stays in the memory of WebView's browser process until the page runs.
+    // Every 5 minutes Superwhisper sends its page the list of installed apps, icons included, and saves it to a file.
+    // A paused page can't take it, and some of the copies then stay in the memory of WebView's browser process for good,
+    // even after the page runs again. So the page has to be awake when the list comes.
     const long AfterCatchUp = 10000;
-    public const long CatchUpEvery = 900000;
+    const long ListEvery = 300000, ListLead = 5000, ListLate = 15000, ListTaken = 3000;
+    public const long CatchUpEvery = 900000; // For when the list stops coming on time.
     public const long AfterStart = 90000; // A transcript may have been on its way already, and the longest take about 50 seconds.
     public bool Held, Waiting, History, Paste, Resting, CatchingUp;
     long released, quiet, recordingAt, reported, notBefore;
@@ -68,7 +70,11 @@ internal sealed class Cycle {
         quiet = now;
         if (now + atLeast > notBefore) notBefore = now + atLeast;
     }
-    // Awake only to work through what piled up. Any use in the meantime makes it wait the full 30 seconds.
+    // Whether the next list is about to come, or the last one has only just come. The age is that of its file.
+    public static bool ListNear(long age) {
+        return age >= 0 && age < ListTaken || age >= ListEvery - ListLead && age < ListEvery + ListLate;
+    }
+    // Awake only to take the list. Any use in the meantime makes it wait the full 30 seconds.
     public void CatchUp(long now) {
         Cancel();
         Resting = CatchingUp = true;

@@ -231,6 +231,11 @@ internal sealed class WhisperModule : Module {
         target.View.Measure(out inRam,out commit);
         if(target.View.Trim()){baseline.Begin(inRam,commit); sinceMeasured=0;}
     }
+    // Not while the list of installed apps is on its way: the page first stays awake to take it.
+    void PauseUnless(bool listNear,string why){
+        if(listNear)cycle.CatchUp(Now);
+        else Pause(why);
+    }
     // Every 5 seconds is enough for a figure in the panel.
     void Measure(){
         if(target==null || !target.View.Paused){baseline.End(); Saved=0; return;}
@@ -285,13 +290,13 @@ internal sealed class WhisperModule : Module {
                 bool? recording=target.Recording(target.View.Paused?2000:1000);
                 cycle.Listen(Now,recording);
                 if(inApp || recording==true)cycle.CatchingUp=false; // In use now, so it waits like after any other use.
-                bool wait=false, catchingUp=cycle.CatchingUp;
+                bool wait=false, catchingUp=cycle.CatchingUp, listNear=Cycle.ListNear(target.ListAge);
                 if(target.View.Paused){
                     if(inApp || recording==true){
                         Wake(inApp?"its window is in front":"it is recording");
                         cycle.Cancel();
-                    }else if(Now-pausedAt>=Cycle.CatchUpEvery){
-                        Wake("to catch up");
+                    }else if(listNear || Now-pausedAt>=Cycle.CatchUpEvery){
+                        Wake(listNear?"for its list of apps":"to catch up");
                         cycle.CatchUp(Now);
                     }
                 }else if(pauseAsked){
@@ -301,9 +306,9 @@ internal sealed class WhisperModule : Module {
                 }else if(cycle.Waiting){
                     bool history=cycle.History;
                     if(inApp){cycle.Cancel(); notes.Add("staying awake: its window is in front");}
-                    else if(cycle.Ready(Now,GetClipboardSequenceNumber(),recording==true))Pause("after a dictation");
+                    else if(cycle.Ready(Now,GetClipboardSequenceNumber(),recording==true))PauseUnless(listNear,"after a dictation");
                     else if(!cycle.Waiting)notes.Add("staying awake: "+(history?"nothing was pasted":"no transcript")+" within 90 s");
-                }else if(cycle.RestReady(Now,inApp || recording!=false || target.JustStarted))Pause(catchingUp?"after catching up":"while idle"); // Unknown counts as in use here.
+                }else if(cycle.RestReady(Now,inApp || recording!=false || target.JustStarted))PauseUnless(listNear,catchingUp?"after catching up":"while idle"); // Unknown counts as in use here.
                 if(wait)return;
             }
         }

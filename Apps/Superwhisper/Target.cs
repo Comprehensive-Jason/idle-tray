@@ -92,6 +92,8 @@ internal sealed class Target : IDisposable {
     // Whether Superwhisper is recording, or null if that isn't known. Windows' list of when apps last used the
     // microphone doesn't follow Superwhisper, so this asks for the live recordings.
     public bool? Recording(int maxAge){return Audio.Recording("Superwhisper.exe",maxAge);}
+    // Milliseconds since Superwhisper last saved its list of installed apps. Very large if there is no such file.
+    public long ListAge {get{return (long)(DateTime.UtcNow-File.GetLastWriteTimeUtc(Path.Combine(AppDataRoot,"activation_cache.json"))).TotalMilliseconds;}}
     // Right after its own start, Superwhisper is still loading. The 30 idle seconds start after this.
     public bool JustStarted {get{return (DateTime.Now-App.StartTime).TotalMinutes<2;}}
 }
