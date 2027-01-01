@@ -99,6 +99,7 @@ internal sealed class Target : IDisposable {
         catch(IOException){} catch(UnauthorizedAccessException){}
         return (long)(DateTime.UtcNow-saved).TotalMilliseconds;
     }}
+    public long Running {get{return (long)(DateTime.Now-App.StartTime).TotalMilliseconds;}}
     // Right after its own start, Superwhisper is still loading. The 30 idle seconds start after this.
-    public bool JustStarted {get{return (DateTime.Now-App.StartTime).TotalMinutes<2;}}
+    public bool JustStarted {get{return Running<120000;}}
 }

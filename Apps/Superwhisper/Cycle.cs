@@ -70,10 +70,12 @@ internal sealed class Cycle {
         quiet = now;
         if (now + atLeast > notBefore) notBefore = now + atLeast;
     }
-    // Whether the next list is about to come, or the last one has only just come. The age is that of its file.
-    public static bool ListNear(long age) {
-        return age >= 0 && age < ListTaken || age >= ListEvery - ListLead && age < ListEvery + ListLate;
+    // Whether the next list is about to come, or the last one has only just come. Goes by the age of its file, and by how
+    // long Superwhisper has run: the first list comes half a minute after its start, but the second 5 minutes after it.
+    public static bool ListNear(long age, long running) {
+        return age >= 0 && age < ListTaken || ListDue(age) || ListDue(running);
     }
+    static bool ListDue(long since) { return since >= ListEvery - ListLead && since < ListEvery + ListLate; }
     // Awake only to take the list. Any use in the meantime makes it wait the full 30 seconds.
     public void CatchUp(long now) {
         Cancel();

@@ -290,7 +290,7 @@ internal sealed class WhisperModule : Module {
                 bool? recording=target.Recording(target.View.Paused?2000:1000);
                 cycle.Listen(Now,recording);
                 if(inApp || recording==true)cycle.CatchingUp=false; // In use now, so it waits like after any other use.
-                bool wait=false, catchingUp=cycle.CatchingUp, listNear=Cycle.ListNear(target.ListAge);
+                bool wait=false, catchingUp=cycle.CatchingUp, listNear=Cycle.ListNear(target.ListAge,target.Running);
                 if(target.View.Paused){
                     if(inApp || recording==true){
                         Wake(inApp?"its window is in front":"it is recording");
