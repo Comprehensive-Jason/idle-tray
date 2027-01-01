@@ -6,7 +6,7 @@ One tray icon for Windows 11 that stops desktop apps from holding RAM (and, for 
 
 | App | What it does | When |
 |---|---|---|
-| Superwhisper | Pauses its page and trims its RAM | 10 seconds after a push-to-talk dictation finishes, or after 30 idle seconds following a lock, an unlock, or a resume (1.5 minutes after Idle Tray starts, 2.5 after Superwhisper does). Every 15 minutes the page runs for 10 seconds |
+| Superwhisper | Pauses its page and trims its RAM | 10 seconds after a push-to-talk dictation finishes, or after 30 idle seconds following a lock, an unlock, or a resume (1.5 minutes after Idle Tray starts, 2.5 after Superwhisper does). Every 5 minutes the page runs for 10 seconds, to take Superwhisper's list of apps |
 | ClickUp | Trims its RAM, never pauses it | 10 seconds after it leaves the screen, then at most every 2 minutes |
 | Todoist | Trims its RAM, never pauses it | Same as ClickUp |
 | Google Drive | Pauses its window and trims its RAM; syncing carries on | After 30 seconds hidden |
@@ -76,7 +76,7 @@ Then run `dist\IdleTray.exe`. It needs no administrator rights and makes no netw
 
 - Pausing uses a Windows state handle, so Windows wakes the apps by itself if Idle Tray crashes or is ended in Task Manager.
 - Superwhisper wakes when its shortcut goes down, before it handles the key. It stays awake while it has the focus, records, or hasn't clearly finished a dictation. The log says why it was paused or woken each time. The keyboard hook only looks for Superwhisper's own shortcuts and is removed while its switch is off.
-- A paused Superwhisper page is woken for 10 seconds every 15 minutes. Superwhisper sends its page the list of installed apps, icons included, every 5 minutes, and while the page is paused each copy stays in memory (8 GB in 17 hours, seen with 1.8.2).
+- A paused Superwhisper page is woken about 5 seconds before Superwhisper sends it the list of installed apps, icons included, and paused again a few seconds after. That happens every 5 minutes. A list that reaches a paused page stays in memory (8 GB in 17 hours, seen with 1.8.2), and some of it stays even after the page is woken. The time of the next list comes from the file Superwhisper saves it to, `activation_cache.json` (only the file's date is read), and after a start also from when Superwhisper started, because the second list comes early. If the list stops coming on time, the page is woken every 15 minutes instead.
 - Google Drive wakes when one of its windows appears or the hidden-icons flyout opens. If Drive opens a window by itself, it can hang for 6 to 9 seconds before Idle Tray notices and wakes it.
 - Each app has its own thread, so a slow check of one never delays waking another.
 - It won't manage an app while the older separate WhisperIdle, DriveIdle, or ClickUpIdle is running.
